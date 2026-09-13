@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>제설함 위치 등록 | 스마트 제설함</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="container">
+    <div class="page-header">
+      <a href="../index.html" class="back">← 홈</a>
+      <h1>📍 제설함 위치 등록</h1>
+    </div>
+
+    <!-- 등록 폼 -->
+    <div id="form-area" class="status-card">
+      <div class="icon">📍</div>
+      <h2>제설함 위치를 등록합니다</h2>
+      <p>GPS로 현재 위치를 가져와 제설함을 시스템에 등록합니다.<br>
+         QR 스티커를 부착한 현장에서 실행하세요.</p>
+
+      <div class="info-box" id="box-info" style="display:none;">
+        <dl>
+          <dt>제설함 ID</dt>
+          <dd id="display-id">-</dd>
+        </dl>
+      </div>
+
+      <div style="margin-bottom:16px; text-align:left;">
+        <label style="font-size:0.85rem; color:#666; display:block; margin-bottom:4px;">제설함 이름 (선택)</label>
+        <input type="text" id="box-name" placeholder="예: 연수구 송도 ○○사거리 앞"
+               style="width:100%; padding:10px 12px; border:1.5px solid #ddd; border-radius:8px; font-size:0.95rem; font-family:inherit;">
+      </div>
+
+      <div style="margin-bottom:20px; text-align:left;">
+        <label style="font-size:0.85rem; color:#666; display:block; margin-bottom:4px;">제설함 ID</label>
+        <input type="text" id="box-id" placeholder="예: BOX001 (비워두면 자동 생성)"
+               style="width:100%; padding:10px 12px; border:1.5px solid #ddd; border-radius:8px; font-size:0.95rem; font-family:inherit;">
+      </div>
+
+      <button id="btn-register" class="btn btn-primary">
+        📍 현재 위치로 등록하기
+      </button>
+      <div id="loading" class="loading">위치를 가져오는 중...</div>
+    </div>
+
+    <!-- 완료 화면 -->
+    <div id="result-area" class="result-screen">
+      <div class="icon">✅</div>
+      <h2>등록 완료!</h2>
+      <p id="result-msg">제설함이 성공적으로 등록되었습니다.</p>
+      <div class="info-box" id="result-info"></div>
+      <a href="../index.html" class="btn btn-secondary" style="margin-top:8px;">홈으로</a>
+      <a href="dashboard.html" class="btn btn-outline" style="margin-top:8px; margin-left:8px;">대시보드 보기</a>
+    </div>
+  </div>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/storage.js"></script>
+  <script>
+    // URL에 id가 있으면 미리 채움 (QR로 접근한 경우)
+    const urlId = getBoxIdFromUrl();
+    if (urlId) {
+      document.getElementById('box-id').value = urlId;
+      document.getElementById('box-info').style.display = 'block';
+      document.getElementById('display-id').textContent = urlId;
+    }
+
+    document.getElementById('btn-register').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-register');
+      const loading = document.getElementById('loading');
+      btn.disabled = true;
+      loading.classList.add('show');
+
+      try {
+        // GPS 좌표 수집
+        const pos = await getCurrentPosition();
+
+        let boxId = document.getElementById('box-id').value.trim();
+        if (!boxId) {
+          boxId = 'BOX' + Date.now().toString().slice(-6);
+        }
+        const name = document.getElementById('box-name').value.trim() || `제설함 ${boxId}`;
+
+        const box = {
+          id: boxId,
+          name: name,
+          lat: pos.lat,
+          lng: pos.lng,
+          accuracy: pos.accuracy,
+          status: 'ok',
+          address: ''
+        };
+
+        await upsertBox(box);
+
+        // 결과 표시
+        document.getElementById('form-area').style.display = 'none';
+        document.getElementById('result-area').classList.add('show');
+        document.getElementById('result-msg').textContent =
+          `"${name}" 이(가) 등록되었습니다.`;
+        document.getElementById('result-info').innerHTML = `
+          <dl>
+            <dt>제설함 ID</dt><dd>${boxId}</dd>
+            <dt>위도</dt><dd>${pos.lat.toFixed(6)}</dd>
+            <dt>경도</dt><dd>${pos.lng.toFixed(6)}</dd>
+            <dt>정확도</dt><dd>약 ${Math.round(pos.accuracy)}m</dd>
+          </dl>
+        `;
+      } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
+        loading.classList.remove('show');
+      }
+    });
+  </script>
+</body>
+</html>

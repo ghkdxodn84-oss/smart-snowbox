@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>통합 대시보드 | 스마트 제설함</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .leaflet-container { font-family: 'Noto Sans KR', sans-serif; }
+    .marker-popup { font-size: 0.9rem; min-width: 160px; }
+    .marker-popup strong { display: block; margin-bottom: 4px; }
+    .marker-popup .status-ok { color: #28a745; font-weight: 600; }
+    .marker-popup .status-empty { color: #dc3545; font-weight: 600; }
+    .marker-popup .status-unreg { color: #888; font-weight: 600; }
+    .tab-bar {
+      display: flex;
+      gap: 0;
+      margin-bottom: 12px;
+      background: #fff;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .tab-bar button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      background: #fff;
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      color: #666;
+      border-bottom: 3px solid transparent;
+    }
+    .tab-bar button.active {
+      color: #1F4E79;
+      border-bottom-color: #1F4E79;
+      background: #f0f6fc;
+    }
+    .route-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .route-bar .btn {
+      width: auto;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+    }
+    .route-order {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .route-order.show { display: block; }
+    .route-order h4 {
+      font-size: 0.95rem;
+      color: #1F4E79;
+      margin-bottom: 8px;
+    }
+    .route-order ol {
+      padding-left: 22px;
+      margin: 0;
+      font-size: 0.88rem;
+    }
+    .route-order li { margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="page-header">
+      <a href="../index.html" class="back">← 홈</a>
+      <h1>🗺️ 통합 대시보드</h1>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card total">
+        <div class="num" id="stat-total">0</div>
+        <div class="label">전체</div>
+      </div>
+      <div class="stat-card ok">
+        <div class="num" id="stat-ok">0</div>
+        <div class="label">정상</div>
+      </div>
+      <div class="stat-card empty">
+        <div class="num" id="stat-empty">0</div>
+        <div class="label">부족</div>
+      </div>
+    </div>
+
+    <!-- 경로 기능 -->
+    <div class="route-bar">
+      <button id="btn-route" class="btn btn-danger">🚗 부족 제설함 최적 경로</button>
+      <button id="btn-route-from-me" class="btn btn-primary">📍 내 위치에서 출발</button>
+      <button id="btn-route-maps" class="btn btn-secondary" style="display:none;">Google 지도로 길안내</button>
+      <button id="btn-clear-route" class="btn btn-outline" style="display:none;">경로 지우기</button>
+    </div>
+    <div id="route-order" class="route-order"></div>
+
+    <div class="map-container">
+      <div id="map">
+        <div class="map-placeholder" id="map-placeholder">
+          <div style="font-size:2rem;">🗺️</div>
+          <p>지도를 불러오는 중...</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-bar">
+      <button class="active" data-tab="empty">⚠️ 부족 목록</button>
+      <button data-tab="all">전체 목록</button>
+    </div>
+
+    <div class="box-list">
+      <h3 id="list-title">부족 제설함 <button id="btn-refresh" style="float:right; font-size:0.8rem; padding:2px 10px; border:1px solid #ddd; border-radius:4px; background:#fff; cursor:pointer; font-family:inherit;">새로고침</button></h3>
+      <div id="box-list-body">
+        <div style="padding:20px; text-align:center; color:#999;">데이터 없음</div>
+      </div>
+    </div>
+
+    <div style="margin-top:16px; text-align:center; display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+      <a href="qr-print.html" class="btn btn-secondary" style="font-size:0.9rem;">🖨️ QR 생성·인쇄</a>
+      <a href="register.html" class="btn btn-outline" style="font-size:0.9rem;">+ 수동 등록</a>
+    </div>
+  </div>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/storage.js"></script>
+  <script>
+    let map = null;
+    let markers = [];
+    let routeLine = null;
+    let routeMarkers = [];
+    let allBoxes = [];
+    let lastRoutePoints = [];
+    let currentTab = 'empty';
+    const INCHEON_CENTER = [37.4563, 126.7052];
+
+    function initMap() {
+      const placeholder = document.getElementById('map-placeholder');
+      if (placeholder) placeholder.remove();
+
+      map = L.map('map').setView(INCHEON_CENTER, 11);
+
+      const vworldKey = CONFIG.vworldApiKey;
+      const vworldUrl = `https://api.vworld.kr/req/wmts/1.0.0/${vworldKey}/Base/{z}/{y}/{x}.png`;
+      const vworldLayer = L.tileLayer(vworldUrl, {
+        attribution: '&copy; VWorld',
+        maxZoom: 19
+      });
+      const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap',
+        maxZoom: 19
+      });
+
+      let errorCount = 0;
+      vworldLayer.on('tileerror', () => {
+        errorCount++;
+        if (errorCount > 8 && map.hasLayer(vworldLayer)) {
+          map.removeLayer(vworldLayer);
+          osmLayer.addTo(map);
+        }
+      });
+      vworldLayer.addTo(map);
+      L.control.layers(
+        { 'V-World': vworldLayer, 'OpenStreetMap': osmLayer },
+        null,
+        { position: 'topright' }
+      ).addTo(map);
+    }
+
+    function clearMarkers() {
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+    }
+
+    function clearRoute() {
+      if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+      routeMarkers.forEach(m => map.removeLayer(m));
+      routeMarkers = [];
+      lastRoutePoints = [];
+      document.getElementById('route-order').classList.remove('show');
+      document.getElementById('btn-route-maps').style.display = 'none';
+      document.getElementById('btn-clear-route').style.display = 'none';
+    }
+
+    function addMarker(box) {
+      if (!box.lat || !box.lng) return;
+      const st = box.status;
+      const color = st === 'empty' ? '#dc3545' : (st === 'ok' ? '#28a745' : '#999');
+
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="width:18px;height:18px;border-radius:50%;background:${color};border:2.5px solid white;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+
+      const marker = L.marker([box.lat, box.lng], { icon }).addTo(map);
+      let statusHtml = '<span class="status-unreg">미등록</span>';
+      if (st === 'ok') statusHtml = '<span class="status-ok">✅ 정상</span>';
+      if (st === 'empty') statusHtml = '<span class="status-empty">⚠️ 부족</span>';
+
+      marker.bindPopup(`
+        <div class="marker-popup">
+          <strong>${box.name || box.id}</strong>
+          <div>ID: ${box.id}</div>
+          <div>${statusHtml}</div>
+          <div style="margin-top:6px; font-size:0.8rem; color:#666;">${box.address || ''}</div>
+          <div style="margin-top:4px; font-size:0.8rem; color:#666;">업데이트: ${formatDate(box.updatedAt)}</div>
+          ${st === 'empty' ? `<div style="margin-top:8px;"><a href="box.html?id=${encodeURIComponent(box.id)}" style="color:#1F4E79;">처리하기 →</a></div>` : ''}
+        </div>
+      `);
+      markers.push(marker);
+    }
+
+    function getEmptyWithCoords() {
+      return allBoxes.filter(b => b.status === 'empty' && b.lat != null && b.lng != null);
+    }
+
+    /** 지도에 경로 표시 + 순서 목록 + Google Maps 링크 */
+    function showRoute(ordered, startLabel) {
+      clearRoute();
+      if (!ordered.length) {
+        alert('위치가 등록된 부족 제설함이 없습니다.');
+        return;
+      }
+
+      lastRoutePoints = ordered;
+      const latlngs = ordered.map(p => [p.lat, p.lng]);
+
+      routeLine = L.polyline(latlngs, {
+        color: '#dc3545',
+        weight: 4,
+        opacity: 0.85,
+        dashArray: '8 6'
+      }).addTo(map);
+
+      ordered.forEach((p, i) => {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="
+            background:#dc3545; color:#fff; font-weight:700; font-size:12px;
+            width:24px; height:24px; border-radius:50%;
+            display:flex; align-items:center; justify-content:center;
+            border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.4);
+          ">${i + 1}</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+        const m = L.marker([p.lat, p.lng], { icon }).addTo(map);
+        m.bindPopup(`<b>${i + 1}. ${p.name || p.id}</b><br>${p.id}`);
+        routeMarkers.push(m);
+      });
+
+      map.fitBounds(routeLine.getBounds().pad(0.2));
+
+      // 순서 목록 UI
+      const el = document.getElementById('route-order');
+      let totalKm = 0;
+      for (let i = 1; i < ordered.length; i++) {
+        totalKm += haversine(ordered[i - 1].lat, ordered[i - 1].lng, ordered[i].lat, ordered[i].lng);
+      }
+      el.innerHTML = `
+        <h4>🚗 보충 방문 순서 ${startLabel ? '(' + startLabel + ')' : ''}</h4>
+        <ol>
+          ${ordered.map((p, i) => `<li><strong>${p.name || p.id}</strong> <span style="color:#888">(${p.id})</span></li>`).join('')}
+        </ol>
+        <p style="margin-top:8px; font-size:0.85rem; color:#666;">
+          직선 거리 합계 약 <strong>${totalKm.toFixed(1)} km</strong>
+          · 실제 도로 거리는 Google 지도 길안내에서 확인
+        </p>
+      `;
+      el.classList.add('show');
+
+      document.getElementById('btn-route-maps').style.display = 'inline-flex';
+      document.getElementById('btn-clear-route').style.display = 'inline-flex';
+      showToast('최적 방문 순서를 지도에 표시했습니다');
+    }
+
+    function buildRoute(fromMyLocation) {
+      const empties = getEmptyWithCoords();
+      if (empties.length === 0) {
+        alert('위치가 등록된 부족 제설함이 없습니다.\n현장에서 QR로 위치를 먼저 등록해 주세요.');
+        return;
+      }
+
+      if (fromMyLocation) {
+        getCurrentPosition().then(pos => {
+          const ordered = orderByNearestNeighbor(empties, pos);
+          showRoute(ordered, '내 위치 출발');
+        }).catch(err => {
+          alert(err.message + '\n내 위치 없이 경로를 계산합니다.');
+          const ordered = orderByNearestNeighbor(empties, null);
+          showRoute(ordered, '부족함 기준');
+        });
+      } else {
+        const ordered = orderByNearestNeighbor(empties, null);
+        showRoute(ordered, '부족함 기준');
+      }
+    }
+
+    function renderList() {
+      const listBody = document.getElementById('box-list-body');
+      let list = allBoxes;
+      if (currentTab === 'empty') {
+        list = allBoxes.filter(b => b.status === 'empty');
+        document.getElementById('list-title').innerHTML =
+          `부족 제설함 (${list.length}) <button id="btn-refresh" style="float:right; font-size:0.8rem; padding:2px 10px; border:1px solid #ddd; border-radius:4px; background:#fff; cursor:pointer; font-family:inherit;">새로고침</button>`;
+      } else {
+        document.getElementById('list-title').innerHTML =
+          `전체 제설함 (${list.length}) <button id="btn-refresh" style="float:right; font-size:0.8rem; padding:2px 10px; border:1px solid #ddd; border-radius:4px; background:#fff; cursor:pointer; font-family:inherit;">새로고침</button>`;
+      }
+      document.getElementById('btn-refresh').addEventListener('click', loadDashboard);
+
+      if (list.length === 0) {
+        listBody.innerHTML = currentTab === 'empty'
+          ? '<div style="padding:20px; text-align:center; color:#999;">부족한 제설함이 없습니다. 🎉</div>'
+          : '<div style="padding:20px; text-align:center; color:#999;">등록된 제설함이 없습니다.</div>';
+        return;
+      }
+
+      list = [...list].sort((a, b) => {
+        if (a.status === 'empty' && b.status !== 'empty') return -1;
+        if (a.status !== 'empty' && b.status === 'empty') return 1;
+        return 0;
+      });
+
+      listBody.innerHTML = list.map(box => {
+        const isEmpty = box.status === 'empty';
+        const isUnreg = box.status === 'unregistered' || !box.lat;
+        return `
+          <div class="box-item">
+            <div class="box-status ${isEmpty ? 'empty' : (isUnreg ? '' : 'ok')}" style="${isUnreg ? 'background:#999' : ''}"></div>
+            <div class="box-info">
+              <div class="name">${box.name || box.id}</div>
+              <div class="meta">${box.id} · ${box.address || ''} · ${formatDate(box.updatedAt)}</div>
+            </div>
+            <div class="box-action" style="display:flex; gap:6px;">
+              <a href="box.html?id=${encodeURIComponent(box.id)}"><button>${isEmpty ? '처리' : '보기'}</button></a>
+              <a href="qr-print.html?reprint=${encodeURIComponent(box.id)}" title="QR 재인쇄"><button style="padding:6px 10px;">🖨️</button></a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadDashboard() {
+      try {
+        allBoxes = await getAllBoxes();
+        const total = allBoxes.length;
+        const empty = allBoxes.filter(b => b.status === 'empty').length;
+        const ok = allBoxes.filter(b => b.status === 'ok').length;
+        document.getElementById('stat-total').textContent = total;
+        document.getElementById('stat-ok').textContent = ok;
+        document.getElementById('stat-empty').textContent = empty;
+
+        clearMarkers();
+        allBoxes.forEach(addMarker);
+
+        if (markers.length > 0 && !routeLine) {
+          const group = L.featureGroup(markers);
+          map.fitBounds(group.getBounds().pad(0.2));
+        }
+        renderList();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    document.querySelectorAll('.tab-bar button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-bar button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTab = btn.dataset.tab;
+        renderList();
+      });
+    });
+
+    document.getElementById('btn-route').addEventListener('click', () => buildRoute(false));
+    document.getElementById('btn-route-from-me').addEventListener('click', () => buildRoute(true));
+    document.getElementById('btn-clear-route').addEventListener('click', clearRoute);
+    document.getElementById('btn-route-maps').addEventListener('click', () => {
+      if (!lastRoutePoints.length) return;
+      const url = googleMapsRouteUrl(lastRoutePoints);
+      if (url) window.open(url, '_blank');
+    });
+
+    initMap();
+    loadDashboard();
+  </script>
+</body>
+</html>

@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>제설함 | 스마트 제설함</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* ===== 시민 우선 화면 전용 스타일 ===== */
+    .hero-report {
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      padding: 32px 20px;
+      box-shadow: var(--shadow);
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    .hero-report .icon-big { font-size: 3.4rem; margin-bottom: 8px; }
+    .hero-report h2 { font-size: 1.25rem; margin-bottom: 6px; }
+    .hero-report .box-name-sub { color: var(--text-muted); font-size: 0.9rem; margin-bottom: 22px; }
+
+    .btn-mega {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 26px 16px;
+      border: none;
+      border-radius: 16px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(220,53,69,0.35);
+      transition: transform 0.1s, background 0.2s;
+    }
+    .btn-mega:active { transform: scale(0.97); }
+    .btn-mega:hover { background: #c82333; }
+    .btn-mega:disabled {
+      background: #aaa;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+    .btn-mega .sub {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 400;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+
+    .already-reported {
+      background: #fff3cd;
+      border: 1px solid #ffc107;
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 0.9rem;
+      color: #856404;
+      margin-top: 14px;
+      line-height: 1.5;
+    }
+
+    /* 관리자 진입 버튼: 작고 눈에 덜 띄게 */
+    .admin-entry {
+      text-align: center;
+      margin: 18px 0 8px;
+    }
+    .admin-entry button {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      font-family: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+      padding: 8px;
+    }
+
+    /* 관리자 화면 */
+    .admin-panel {
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .admin-panel h3 {
+      font-size: 0.95rem;
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+    .admin-panel .info-box { margin-bottom: 16px; }
+    .admin-back {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      font-family: inherit;
+      cursor: pointer;
+      margin-bottom: 14px;
+      padding: 4px 0;
+    }
+
+    /* 완료 화면: 홈/메뉴로 못 나가게, 여기서 끝 */
+    .result-screen .done-note {
+      margin-top: 18px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="page-header">
+      <h1 id="page-title">제설함</h1>
+    </div>
+
+    <!-- 로딩 -->
+    <div id="loading-area" class="status-card">
+      <div class="icon">⏳</div>
+      <h2>불러오는 중...</h2>
+    </div>
+
+    <!-- 시민 메인 화면: 신고 버튼만 -->
+    <div id="main-area" style="display:none;">
+
+      <div class="hero-report">
+        <div class="icon-big" id="status-icon">❄️</div>
+        <h2 id="box-status-text">제설재 상태를 확인하고 있어요</h2>
+        <div class="box-name-sub" id="box-name">-</div>
+
+        <button id="btn-report" class="btn-mega">
+          🚨 제설재 없어요! 신고하기
+          <span class="sub"></span>
+        </button>
+
+        <div id="already-reported" class="already-reported" style="display:none;">
+          ✅ 이미 신고가 접수되었습니다.<br>담당자가 확인 후 빠르게 채워드릴게요!
+        </div>
+
+        <div id="action-loading" class="loading">접수 중...</div>
+      </div>
+
+      <div class="admin-entry">
+        <button id="btn-admin-toggle">🔧 관리자 · 작업자이신가요?</button>
+      </div>
+    </div>
+
+    <!-- 관리자 화면: 신고 화면과 완전히 분리 -->
+    <div id="admin-area" style="display:none;">
+      <button id="btn-admin-back" class="admin-back">← 신고 화면으로</button>
+      <div class="admin-panel">
+        <h3>관리자 / 작업자 메뉴</h3>
+        <div class="info-box">
+          <dl>
+            <dt>관리번호</dt>
+            <dd id="display-id">-</dd>
+            <dt>현재 상태</dt>
+            <dd id="display-status">-</dd>
+            <dt>위치</dt>
+            <dd id="display-loc">-</dd>
+            <dt>최종 업데이트</dt>
+            <dd id="display-updated">-</dd>
+          </dl>
+        </div>
+        <button id="btn-locate" class="btn btn-primary" style="margin-bottom:10px;">
+          📍 위치 등록 / 보정
+        </button>
+        <button id="btn-refill" class="btn btn-success" style="display:none;">
+          ✅ 보충 완료 처리
+        </button>
+      </div>
+    </div>
+
+    <!-- 결과 화면: 여기서 끝, 메뉴로 이동 없음 -->
+    <div id="result-area" class="result-screen">
+      <div class="icon" id="result-icon">✅</div>
+      <h2 id="result-title">완료</h2>
+      <p id="result-msg"></p>
+      <div class="info-box" id="result-info"></div>
+      <p class="done-note">이 화면은 그대로 닫으셔도 됩니다.</p>
+    </div>
+  </div>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/storage.js"></script>
+  <script>
+    const boxId = getBoxIdFromUrl();
+    let currentBox = null;
+    const REPORT_COOLDOWN_MS = 10 * 60 * 1000; // 10분 — 같은 사람이 연타해도 알림은 한 번만
+
+    const loadingArea = document.getElementById('loading-area');
+    const mainArea = document.getElementById('main-area');
+    const adminArea = document.getElementById('admin-area');
+    const resultArea = document.getElementById('result-area');
+    const actionLoading = document.getElementById('action-loading');
+    const reportBtn = document.getElementById('btn-report');
+    const alreadyReportedBox = document.getElementById('already-reported');
+
+    function reportCooldownKey(id) { return 'snowbox_last_report_' + id; }
+
+    function isInCooldown(id) {
+      const last = localStorage.getItem(reportCooldownKey(id));
+      if (!last) return false;
+      return (Date.now() - parseInt(last, 10)) < REPORT_COOLDOWN_MS;
+    }
+
+    function setCooldown(id) {
+      localStorage.setItem(reportCooldownKey(id), String(Date.now()));
+    }
+
+    function showResult(icon, title, msg, infoHtml) {
+      mainArea.style.display = 'none';
+      adminArea.style.display = 'none';
+      loadingArea.style.display = 'none';
+      resultArea.classList.add('show');
+      document.getElementById('result-icon').textContent = icon;
+      document.getElementById('result-title').textContent = title;
+      document.getElementById('result-msg').textContent = msg;
+      document.getElementById('result-info').innerHTML = infoHtml || '';
+    }
+
+    function refreshReportButtonState() {
+      if (isInCooldown(boxId)) {
+        reportBtn.style.display = 'none';
+        alreadyReportedBox.style.display = 'block';
+      } else {
+        reportBtn.style.display = 'flex';
+        alreadyReportedBox.style.display = 'none';
+      }
+    }
+
+    function fillAdminInfo() {
+      document.getElementById('display-id').textContent = currentBox.id;
+      const st = currentBox.status;
+      let statusLabel = '위치 미등록 상태예요';
+      if (st === 'ok') statusLabel = '현재 정상 상태예요';
+      else if (st === 'empty') statusLabel = '제설재 부족 신고가 있어요';
+      document.getElementById('display-status').textContent = statusLabel;
+      document.getElementById('display-loc').textContent =
+        currentBox.lat ? `${currentBox.lat.toFixed(5)}, ${currentBox.lng.toFixed(5)}` : '아직 등록되지 않음';
+      document.getElementById('display-updated').textContent = formatDate(currentBox.updatedAt);
+      document.getElementById('btn-refill').style.display = st === 'empty' ? 'block' : 'none';
+    }
+
+    async function init() {
+      if (!boxId) {
+        loadingArea.innerHTML = '<div class="icon">⚠️</div><h2>관리번호가 없습니다</h2><p>QR 코드를 다시 스캔해 주세요.</p>';
+        return;
+      }
+
+      try {
+        currentBox = await getBox(boxId);
+        if (!currentBox) {
+          currentBox = await upsertBox({
+            id: boxId,
+            name: `제설함 ${boxId}`,
+            status: 'unregistered',
+            lat: null,
+            lng: null
+          });
+        }
+
+        loadingArea.style.display = 'none';
+        mainArea.style.display = 'block';
+
+        document.getElementById('page-title').textContent = currentBox.name || boxId;
+        document.getElementById('box-name').textContent = currentBox.name || boxId;
+
+        const st = currentBox.status;
+        let statusLabel = '위치 미등록 상태예요';
+        let icon = '❄️';
+        if (st === 'ok') { statusLabel = '현재 정상 상태예요'; icon = '✅'; }
+        else if (st === 'empty') { statusLabel = '제설재 부족 신고가 있어요'; icon = '🚨'; }
+
+        document.getElementById('status-icon').textContent = icon;
+        document.getElementById('box-status-text').textContent = statusLabel;
+
+        fillAdminInfo();
+        refreshReportButtonState();
+      } catch (err) {
+        loadingArea.innerHTML = `<div class="icon">⚠️</div><h2>오류</h2><p>${err.message}</p>`;
+      }
+    }
+
+    // 시민 신고 — 확인 팝업 없이 바로 접수, 가능하면 GPS 위치도 같이 저장(지도에 바로 뜨도록)
+    reportBtn.addEventListener('click', async () => {
+      if (isInCooldown(boxId)) return;
+      reportBtn.disabled = true;
+      actionLoading.classList.add('show');
+      try {
+        let loc = null;
+        try { loc = await getCurrentPosition(); } catch { /* 위치 거부/실패해도 신고는 계속 진행 */ }
+
+        const box = await upsertBox({
+          ...currentBox,
+          status: 'empty',
+          ...(loc ? { lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy } : {})
+        });
+        const report = await addReport({ boxId: box.id, note: '시민 QR 신고' });
+        await notifyReport(box, report);
+        setCooldown(boxId);
+
+        showResult('🙏', '신고해주셔서 감사합니다!',
+          '최대한 빨리 확인해서 채워드릴게요. 추운 날씨에 알려주셔서 정말 감사합니다.',
+          `<dl><dt>신고 시각</dt><dd>${formatDate(report.createdAt)}</dd></dl>`
+        );
+      } catch (err) {
+        alert('접수 중 문제가 생겼어요. 다시 시도해 주세요.\n(' + err.message + ')');
+        reportBtn.disabled = false;
+        actionLoading.classList.remove('show');
+      }
+    });
+
+    // 관리자 화면 진입 / 복귀
+    document.getElementById('btn-admin-toggle').addEventListener('click', () => {
+      mainArea.style.display = 'none';
+      adminArea.style.display = 'block';
+      fillAdminInfo();
+    });
+    document.getElementById('btn-admin-back').addEventListener('click', () => {
+      adminArea.style.display = 'none';
+      mainArea.style.display = 'block';
+    });
+
+    // 관리자 위치 등록/보정
+    document.getElementById('btn-locate').addEventListener('click', async () => {
+      actionLoading.classList.add('show');
+      try {
+        const pos = await getCurrentPosition();
+        const isUpdate = !!(currentBox.lat && currentBox.lng);
+        const box = await upsertBox({
+          ...currentBox,
+          lat: pos.lat,
+          lng: pos.lng,
+          accuracy: pos.accuracy,
+          status: currentBox.status === 'unregistered' ? 'ok' : currentBox.status
+        });
+        currentBox = box;
+
+        showResult('📍', isUpdate ? '위치 보정 완료' : '위치 등록 완료',
+          isUpdate ? '제설함 위치가 현재 GPS 좌표로 업데이트되었습니다.' : '제설함 위치가 시스템에 등록되었습니다.',
+          `<dl>
+            <dt>관리번호</dt><dd>${box.id}</dd>
+            <dt>위도</dt><dd>${pos.lat.toFixed(6)}</dd>
+            <dt>경도</dt><dd>${pos.lng.toFixed(6)}</dd>
+            <dt>정확도</dt><dd>약 ${Math.round(pos.accuracy)}m</dd>
+          </dl>`
+        );
+        showToast(isUpdate ? '위치 보정됨' : '위치 등록됨');
+      } catch (err) {
+        alert(err.message);
+        actionLoading.classList.remove('show');
+      }
+    });
+
+    // 보충 완료
+    document.getElementById('btn-refill').addEventListener('click', async () => {
+      if (!confirm('제설제 보충을 완료 처리할까요?')) return;
+      actionLoading.classList.add('show');
+      try {
+        const box = await upsertBox({ ...currentBox, status: 'ok' });
+        await resolveReports(box.id);
+        localStorage.removeItem(reportCooldownKey(box.id)); // 다음 신고를 다시 받을 수 있도록 초기화
+        showResult('✅', '보충 완료',
+          '제설함 상태가 정상으로 변경되었습니다.',
+          `<dl><dt>관리번호</dt><dd>${box.id}</dd><dt>처리 시각</dt><dd>${formatDate(new Date().toISOString())}</dd></dl>`
+        );
+        showToast('보충 완료 처리됨');
+      } catch (err) {
+        alert(err.message);
+        actionLoading.classList.remove('show');
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

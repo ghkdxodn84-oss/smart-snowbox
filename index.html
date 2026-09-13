@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>인천시 스마트 제설함 관리 시스템</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="header-content">
+        <h1>❄️ 인천시 스마트 제설함</h1>
+        <p class="subtitle">실시간 관리 시스템 프로토타입 v0.2</p>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="card-grid">
+        <a href="pages/qr-print.html" class="card card-admin">
+          <div class="card-icon">🖨️</div>
+          <h2>QR 코드 생성·인쇄</h2>
+          <p>관리번호 자동 발급 후<br>QR 스티커 인쇄</p>
+          <span class="card-badge">관리자용</span>
+        </a>
+
+        <a href="pages/dashboard.html" class="card card-dashboard">
+          <div class="card-icon">🗺️</div>
+          <h2>통합 대시보드</h2>
+          <p>부족 목록·지도 현황<br>한눈에 확인</p>
+          <span class="card-badge">관리자용</span>
+        </a>
+
+        <a href="pages/box.html" class="card card-citizen">
+          <div class="card-icon">📢</div>
+          <h2>제설함 접속 (테스트)</h2>
+          <p>QR 스캔 화면 미리보기<br>(ID 직접 입력)</p>
+          <span class="card-badge">시민·현장</span>
+        </a>
+
+        <a href="pages/register.html" class="card card-worker">
+          <div class="card-icon">📍</div>
+          <h2>수동 위치 등록</h2>
+          <p>ID를 알고 있을 때<br>GPS로 직접 등록</p>
+          <span class="card-badge">관리자용</span>
+        </a>
+      </div>
+
+      <div class="demo-info">
+        <h3>📌 사용 흐름</h3>
+        <ul>
+          <li><strong>1. QR 생성·인쇄</strong> → 관리번호가 자동 발급되고 QR이 만들어집니다.</li>
+          <li><strong>2. 제설함 부착</strong> → 인쇄한 QR 스티커를 현장에 붙입니다.</li>
+          <li><strong>3. 관리자 스캔</strong> → 현장에서 QR 스캔 후 「위치 등록/보정」으로 GPS 저장.</li>
+          <li><strong>4. 시민 신고</strong> → 같은 QR을 스캔해 「제설제 부족 신고」.</li>
+          <li><strong>5. 담당자 확인</strong> → 대시보드 부족 목록 + 텔레그램 알림.</li>
+        </ul>
+        <div class="demo-actions">
+          <button id="btn-seed" class="btn btn-secondary">테스트 데이터 넣기 (3개)</button>
+          <button id="btn-clear" class="btn btn-outline">데이터 초기화</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <p>인천시 스마트 제설함 실시간 관리 시스템 · 프로토타입 v0.2</p>
+    </footer>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/storage.js"></script>
+  <script>
+    document.getElementById('btn-seed').addEventListener('click', async () => {
+      await seedDemoData();
+      alert('테스트 제설함 5개가 등록되었습니다.\n대시보드에서 확인해 보세요!');
+    });
+    document.getElementById('btn-clear').addEventListener('click', async () => {
+      if (confirm('모든 제설함·신고 데이터를 삭제할까요?\n(관리번호 일련번호는 유지됩니다)')) {
+        await clearAllData();
+        alert('데이터가 초기화되었습니다.');
+      }
+    });
+  </script>
+</body>
+</html>
