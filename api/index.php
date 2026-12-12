@@ -196,6 +196,19 @@ $route  = '/' . trim($route, '/');
 $method = $_SERVER['REQUEST_METHOD'];
 $secret = load_secret();
 
+// 설정 점검용 (값은 노출하지 않고 설정 여부만 알려줌)
+if ($route === '/health' && $method === 'GET') {
+    out(200, array(
+        'ok' => true,
+        'php' => PHP_VERSION,
+        'secretFile' => is_file(__DIR__ . '/secret.php'),
+        'adminKeySet' => trim((string)$secret['admin_key']) !== '',
+        'telegramSet' => trim((string)$secret['bot_token']) !== '' && trim((string)$secret['chat_id']) !== '',
+        'dataDirWritable' => is_dir($DATA_DIR) ? is_writable($DATA_DIR) : is_writable(__DIR__),
+        'curl' => function_exists('curl_init'),
+    ));
+}
+
 if ($route === '/boxes' && $method === 'GET') {
     $res = with_data(false, function (&$d) { return array('body' => $d['boxes']); });
     out(200, $res['body']);
