@@ -1,64 +1,26 @@
-# 인천시 스마트 제설함 실시간 관리 시스템 (v0.3.0)
+# 인천시 스마트 제설함 실시간 관리 시스템 (v0.5.0)
 
-대회 출품용 프로토타입 — GitHub Pages(프론트) + Cloudflare Workers(텔레그램 토큰 보호용 프록시)
+대회 출품용 프로토타입 — 카페24 일반 웹호스팅(PHP) + GitHub Actions 자동 배포
 
-## 이번 버전에서 바뀐 점
+- 앱: `https://htwoo6470.mycafe24.com/snowbox/`
+- 보고용 페이지: `https://htwoo6470.mycafe24.com/snowbox/report/`
 
-1. **시민 신고 화면 개편** (`pages/box.html`)
-   - 진입 즉시 큰 신고 버튼만 강조, 확인 팝업 없이 원터치 신고
-   - 신고 후 "신고해주셔서 감사합니다! 최대한 빨리 채워드릴게요" 감사 메시지
-   - 10분 내 재신고 시 중복 알림 방지 (버튼 대신 "이미 접수됨" 안내)
-   - 위치등록/보충완료 같은 관리자 기능은 "관리자·작업자이신가요?" 클릭 시에만 펼쳐짐
-2. **텔레그램 봇 토큰 노출 문제 해결**
-   - 기존: `js/config.js`에 봇 토큰이 그대로 있어 브라우저에서 누구나 확인 가능했음
-   - 변경: 토큰은 Cloudflare Worker(서버) 환경변수에만 저장. 프론트는 Worker 주소만 알고 있고, Worker가 대신 텔레그램에 전송.
+## 구조
+- 프론트: `index.html`, `pages/`, `js/`, `css/` (정적)
+- 서버 API: `api/index.php` (PHP, JSON 파일 저장 `api/data/`)
+- 로컬 개발용 Node 서버: `server.js` (카페24에는 올라가지 않음). 이 경우 `js/config.js`의 `apiMode`를 `"node"`로 바꿔 사용
 
-## 배포 순서
+## 배포 (main 브랜치에 push/merge 하면 자동)
+GitHub 저장소 Settings → Secrets and variables → Actions 에 등록:
 
-### 1) GitHub Pages (프론트엔드)
-1. 이 폴더 전체를 새 GitHub 저장소에 push
-2. 저장소 Settings → Pages → Branch를 `main` / `(root)`로 설정 → Save
-3. 몇 분 후 `https://본인아이디.github.io/저장소이름/` 로 접속 가능
+| Secrets | 설명 |
+|---|---|
+| `FTP_SERVER` / `FTP_USERNAME` / `FTP_PASSWORD` | 카페24 FTP 정보 (체비지와 동일) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | 텔레그램 알림 (서버에서만 사용, 브라우저에 노출되지 않음) |
+| `SNOWBOX_ADMIN_KEY` | 테스트 데이터 넣기/전체 초기화에 필요한 관리자 키 (직접 정한 문자열) |
 
-### 2) Cloudflare Workers (텔레그램 프록시, 무료)
-`worker-telegram-proxy.js` 파일 상단 주석에 5단계로 정리해뒀어요. 요약:
-1. https://dash.cloudflare.com 무료 가입
-2. Workers & Pages → Create Worker → 이름 예: `snowbox-telegram-proxy`
-3. `worker-telegram-proxy.js` 내용을 그대로 붙여넣고 Deploy
-4. Settings → Variables에 **Secret**으로 추가
-   - `BOT_TOKEN` = 텔레그램 봇 토큰
-   - `CHAT_ID` = 알림 받을 채팅 ID
-5. 배포된 주소(예: `https://snowbox-telegram-proxy.본인아이디.workers.dev`)를
-   `js/config.js`의 `telegram.notifyEndpoint`에 붙여넣고 다시 GitHub에 push
+선택: Variables `FTP_SERVER_DIR` (기본 `./snowbox/`)
 
-> 참고: `ALLOWED_ORIGIN`을 본인 GitHub Pages 주소로 바꿔두면, 다른 사이트에서
-> 이 프록시를 도용해 텔레그램을 스팸하는 것도 막을 수 있습니다 (선택사항).
-
-### 3) QR 생성
-`pages/qr-print.html`에서 배포된 GitHub Pages 주소를 "사이트 주소"에 입력하고 QR을 생성/인쇄하면 됩니다. (기존과 동일)
-
-## 폴더 구조
-
-```
-(저장소 루트)/
-├── index.html
-├── README.md
-├── worker-telegram-proxy.js   # Cloudflare Worker에 붙여넣을 코드
-├── css/style.css
-├── js/config.js               # 봇 토큰 없음, Worker 주소만 있음
-├── js/storage.js
-└── pages/
-    ├── box.html                # 시민 QR 스캔 → 신고 (이번에 전면 개편)
-    ├── dashboard.html
-    ├── qr-print.html
-    └── register.html
-```
-
-## 정리된 파일
-기존 `pages/report.html`, `pages/refill.html`은 `box.html` 안에 같은 기능이
-이미 들어있는 중복 파일이라 이번 배포본에서는 제외했습니다. (필요하면 언제든 복원 가능)
-
-## 다음 개선 후보
-- 관리자 기능에 최소한의 PIN 잠금 추가 (지금은 UI만 숨겨진 상태, 진짜 인증은 아님)
-- 신고 시 사진 첨부 기능
-- 대시보드에 "제설재 부족 지속 시간" 표시 (몇 시간째 방치됐는지)
+## 참고
+- `api/data/`에 저장이 안 되면 카페24 FTP에서 해당 폴더 권한을 707로 변경
+- V-World 키는 `js/config.js`의 `vworldApiKey` (발급 시 도메인 `htwoo6470.mycafe24.com` 등록)

@@ -71,14 +71,23 @@
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>
   <script>
+    // 데이터를 통째로 바꾸는 버튼이라 서버가 관리자 키를 요구합니다 (틀리면 안내 후 중단)
     document.getElementById('btn-seed').addEventListener('click', async () => {
-      await seedDemoData();
-      alert('테스트 제설함 5개가 등록되었습니다.\n대시보드에서 확인해 보세요!');
+      try {
+        await seedDemoData();
+        alert('테스트 제설함 5개가 등록되었습니다.\n대시보드에서 확인해 보세요!');
+      } catch (err) {
+        alert(err.message);
+      }
     });
     document.getElementById('btn-clear').addEventListener('click', async () => {
       if (confirm('모든 제설함·신고 데이터를 삭제할까요?\n(관리번호 일련번호는 유지됩니다)')) {
-        await clearAllData();
-        alert('데이터가 초기화되었습니다.');
+        try {
+          await clearAllData();
+          alert('데이터가 초기화되었습니다.');
+        } catch (err) {
+          alert(err.message);
+        }
       }
     });
   </script>
