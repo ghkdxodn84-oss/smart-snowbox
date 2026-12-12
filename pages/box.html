@@ -64,6 +64,51 @@
       line-height: 1.5;
     }
 
+    /* 위치 확인 필요 안내 (시민에게는 알림만, 조정은 관리자 화면에서만) */
+    .location-check-banner {
+      display: none;
+      background: #fff3cd;
+      border: 1px solid #ffc107;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.85rem;
+      color: #856404;
+      text-align: left;
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+    .location-check-banner.show { display: block; }
+    .admin-location-alert {
+      display: none;
+      background: #f8d7da;
+      border: 1.5px solid var(--danger);
+      border-radius: 10px;
+      padding: 14px;
+      font-size: 0.88rem;
+      color: #721c24;
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+    .admin-location-alert.show { display: block; }
+    .admin-location-alert strong { display: block; margin-bottom: 4px; }
+    .location-flag-toggle { margin-top: 12px; }
+    .location-flag-toggle button {
+      width: 100%;
+      padding: 10px;
+      border: 1.5px solid #ddd;
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .location-flag-toggle button.active {
+      border-color: var(--danger);
+      color: var(--danger);
+      background: #fff5f5;
+    }
+
     /* 관리자 진입 버튼: 작고 눈에 덜 띄게 */
     .admin-entry {
       text-align: center;
@@ -133,6 +178,10 @@
         <h2 id="box-status-text">제설재 상태를 확인하고 있어요</h2>
         <div class="box-name-sub" id="box-name">-</div>
 
+        <div id="location-check-banner" class="location-check-banner">
+          📍 이 제설함은 위치 확인이 필요한 상태예요. 담당자가 곧 확인할 예정입니다.
+        </div>
+
         <button id="btn-report" class="btn-mega">
           🚨 제설재 없어요! 신고하기
           <span class="sub"></span>
@@ -155,6 +204,12 @@
       <button id="btn-admin-back" class="admin-back">← 신고 화면으로</button>
       <div class="admin-panel">
         <h3>관리자 / 작업자 메뉴</h3>
+
+        <div id="admin-location-alert" class="admin-location-alert">
+          <strong>⚠️ 위치 확인이 필요합니다</strong>
+          현장에서 위치가 실제와 다른지 확인하고, 필요하면 아래 「위치 등록 / 보정」을 눌러 갱신해 주세요.
+        </div>
+
         <div class="info-box">
           <dl>
             <dt>관리번호</dt>
@@ -173,6 +228,9 @@
         <button id="btn-refill" class="btn btn-success" style="display:none;">
           ✅ 보충 완료 처리
         </button>
+        <div class="location-flag-toggle">
+          <button id="btn-flag-location">🚩 이 제설함 "위치 확인 필요"로 표시</button>
+        </div>
       </div>
     </div>
 
@@ -234,6 +292,16 @@
       }
     }
 
+    // "위치 확인 필요" 표시 (관리자가 켜고 끔. 실제 위치는 「위치 등록 / 보정」으로만 바뀜)
+    function refreshLocationCheckUI() {
+      const flagged = !!currentBox.needsLocationCheck;
+      document.getElementById('location-check-banner').classList.toggle('show', flagged);
+      document.getElementById('admin-location-alert').classList.toggle('show', flagged);
+      const flagBtn = document.getElementById('btn-flag-location');
+      flagBtn.textContent = flagged ? '✅ "위치 확인 필요" 표시 해제' : '🚩 이 제설함 "위치 확인 필요"로 표시';
+      flagBtn.classList.toggle('active', flagged);
+    }
+
     function fillAdminInfo() {
       document.getElementById('display-id').textContent = currentBox.id;
       const st = currentBox.status;
@@ -281,6 +349,7 @@
         document.getElementById('box-status-text').textContent = statusLabel;
 
         fillAdminInfo();
+        refreshLocationCheckUI();
         refreshReportButtonState();
       } catch (err) {
         loadingArea.innerHTML = `<div class="icon">⚠️</div><h2>오류</h2><p>${err.message}</p>`;
@@ -338,7 +407,8 @@
           lat: pos.lat,
           lng: pos.lng,
           accuracy: pos.accuracy,
-          status: currentBox.status === 'unregistered' ? 'ok' : currentBox.status
+          status: currentBox.status === 'unregistered' ? 'ok' : currentBox.status,
+          needsLocationCheck: false // 위치를 새로 갱신했으니 확인 필요 표시는 자동 해제
         });
         currentBox = box;
 
@@ -355,6 +425,18 @@
       } catch (err) {
         alert(err.message);
         actionLoading.classList.remove('show');
+      }
+    });
+
+    // "위치 확인 필요" 수동 표시/해제 (실제 위치는 바꾸지 않음)
+    document.getElementById('btn-flag-location').addEventListener('click', async () => {
+      try {
+        const newFlag = !currentBox.needsLocationCheck;
+        currentBox = await upsertBox({ ...currentBox, needsLocationCheck: newFlag });
+        refreshLocationCheckUI();
+        showToast(newFlag ? '"위치 확인 필요"로 표시했습니다' : '표시를 해제했습니다');
+      } catch (err) {
+        alert(err.message);
       }
     });
 

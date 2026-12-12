@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>스마트 도로제설함 실시간 관리 시스템 - 보고</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #1F4E79;
+      --primary-light: #2E75B6;
+      --accent: #dc3545;
+      --ok: #28a745;
+      --bg: #f0f4f8;
+      --card: #fff;
+      --text: #222;
+      --muted: #666;
+      --line: #dde5ee;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Noto Sans KR', -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 0 16px 48px; }
+
+    /* 표지 */
+    .cover {
+      background: linear-gradient(135deg, var(--primary), var(--primary-light));
+      color: #fff;
+      padding: 44px 28px 36px;
+      border-radius: 0 0 16px 16px;
+      margin-bottom: 24px;
+    }
+    .cover .tag { font-size: .85rem; opacity: .85; margin-bottom: 8px; }
+    .cover h1 { font-size: 1.8rem; line-height: 1.35; margin-bottom: 10px; }
+    .cover .sub { font-size: 1rem; opacity: .92; }
+    .cover .meta { margin-top: 18px; font-size: .85rem; opacity: .8; }
+
+    /* 섹션 */
+    section {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 24px 26px;
+      margin-bottom: 18px;
+      box-shadow: 0 3px 12px rgba(0,0,0,.06);
+      break-inside: avoid;
+    }
+    h2 {
+      font-size: 1.15rem;
+      color: var(--primary);
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--line);
+    }
+    h2 .no {
+      display: inline-block;
+      background: var(--primary);
+      color: #fff;
+      width: 26px; height: 26px;
+      line-height: 26px;
+      text-align: center;
+      border-radius: 50%;
+      font-size: .85rem;
+      margin-right: 8px;
+    }
+    p { font-size: .95rem; margin-bottom: 8px; }
+    ul { padding-left: 20px; font-size: .95rem; }
+    li { margin-bottom: 5px; }
+
+    /* 문제 → 해결 */
+    .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .compare .box { border-radius: 10px; padding: 16px 18px; font-size: .92rem; }
+    .compare .before { background: #fff5f5; border: 1px solid #f3c6cb; }
+    .compare .after { background: #f1faf3; border: 1px solid #bfe5c8; }
+    .compare h3 { font-size: .95rem; margin-bottom: 8px; }
+    .compare .before h3 { color: #b02a37; }
+    .compare .after h3 { color: #1e7e34; }
+
+    /* 흐름도 */
+    .flow { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; }
+    .step {
+      flex: 1 1 140px;
+      background: #f5f9fd;
+      border: 1.5px solid var(--primary-light);
+      border-radius: 10px;
+      padding: 14px 10px;
+      text-align: center;
+      font-size: .85rem;
+    }
+    .step .ic { font-size: 1.8rem; display: block; margin-bottom: 4px; }
+    .step b { display: block; color: var(--primary); font-size: .92rem; margin-bottom: 2px; }
+    .step small { color: var(--muted); }
+    .arrow { align-self: center; color: var(--primary-light); font-weight: 700; }
+
+    /* 표 */
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { border: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: #eef4fa; color: var(--primary); white-space: nowrap; }
+
+    .note {
+      background: #fff8e1;
+      border-left: 4px solid #ffc107;
+      padding: 12px 14px;
+      font-size: .88rem;
+      border-radius: 6px;
+      margin-top: 12px;
+    }
+
+    /* 시연 링크 */
+    .demo-links { display: flex; flex-wrap: wrap; gap: 10px; }
+    .demo-links a {
+      display: inline-block;
+      padding: 12px 18px;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      text-decoration: none;
+      font-size: .92rem;
+      font-weight: 500;
+    }
+    .demo-links a.alt { background: #fff; color: var(--primary); border: 1.5px solid var(--primary); }
+
+    .footer { text-align: center; font-size: .8rem; color: var(--muted); margin-top: 24px; }
+
+    @media (max-width: 600px) {
+      .compare { grid-template-columns: 1fr; }
+      .arrow { display: none; }
+      .cover h1 { font-size: 1.45rem; }
+    }
+    @media print {
+      body { background: #fff; }
+      .no-print { display: none !important; }
+      section { box-shadow: none; border: 1px solid var(--line); }
+      .cover { border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+
+    <header class="cover">
+      <div class="tag">공간정보 활용 아이디어 · 시스템 구축(안) 보고</div>
+      <h1>❄️ 스마트 도로제설함<br>실시간 관리 시스템</h1>
+      <div class="sub">QR 신고 · 위치 기반 현황 파악 · 순회(보충) 경로 지원</div>
+      <div class="meta">인천광역시 · 프로토타입 v0.4 · 2026. 12.</div>
+    </header>
+
+    <section>
+      <h2><span class="no">1</span>추진 배경 및 필요성</h2>
+      <div class="compare">
+        <div class="box before">
+          <h3>현재 (AS-IS)</h3>
+          <ul>
+            <li>제설함 내 제설재 잔량을 현장 순찰로만 확인</li>
+            <li>시민이 부족을 발견해도 신고할 창구가 불분명</li>
+            <li>제설함 위치·보충 이력이 일관되게 관리되지 않음</li>
+            <li>보충 시 방문 순서를 담당자 경험에 의존</li>
+          </ul>
+        </div>
+        <div class="box after">
+          <h3>개선 (TO-BE)</h3>
+          <ul>
+            <li>제설함마다 QR 부착 → 시민이 스캔 후 원터치 신고</li>
+            <li>신고 즉시 담당자 메신저 알림(위치 링크 포함)</li>
+            <li>지도 대시보드로 정상/부족 현황을 한눈에 확인</li>
+            <li>부족 제설함만 모아 방문 순서 자동 정렬</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="no">2</span>시스템 운영 흐름</h2>
+      <div class="flow">
+        <div class="step"><span class="ic">🖨️</span><b>QR 발급·부착</b><small>관리번호 자동 부여<br>(ICN-연도-일련번호)</small></div>
+        <div class="arrow">▶</div>
+        <div class="step"><span class="ic">📍</span><b>위치 등록</b><small>관리자가 현장에서<br>GPS로 좌표 저장</small></div>
+        <div class="arrow">▶</div>
+        <div class="step"><span class="ic">📱</span><b>시민 신고</b><small>QR 스캔 후<br>버튼 한 번</small></div>
+        <div class="arrow">▶</div>
+        <div class="step"><span class="ic">🔔</span><b>담당자 알림</b><small>텔레그램으로<br>위치·지도 링크 전송</small></div>
+        <div class="arrow">▶</div>
+        <div class="step"><span class="ic">🗺️</span><b>대시보드·보충</b><small>부족 목록·경로 확인 후<br>보충 완료 처리</small></div>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="no">3</span>주요 기능</h2>
+      <table>
+        <tr><th>구분</th><th>기능</th><th>설명</th></tr>
+        <tr>
+          <td>시민용</td>
+          <td>원터치 신고</td>
+          <td>QR 스캔 시 큰 신고 버튼 하나만 표시. 확인 팝업 없이 접수하고 감사 안내를 제공. 겨울철 장갑·시린 손에서도 쉽게 사용하도록 설계</td>
+        </tr>
+        <tr>
+          <td>시민용</td>
+          <td>중복 신고 방지</td>
+          <td>같은 제설함에 10분 내 재신고 시 알림이 반복 발송되지 않도록 제한</td>
+        </tr>
+        <tr>
+          <td>관리자용</td>
+          <td>QR 생성·인쇄</td>
+          <td>관리번호 자동 발급과 QR 스티커 일괄 인쇄</td>
+        </tr>
+        <tr>
+          <td>관리자용</td>
+          <td>위치 등록·보정</td>
+          <td>현장에서 GPS로 좌표 등록. 위치 이동이 의심되면 "위치 확인 필요"를 표시하고, 조정은 관리자만 가능</td>
+        </tr>
+        <tr>
+          <td>관리자용</td>
+          <td>통합 대시보드</td>
+          <td>지도(브이월드/OSM)에 정상·부족 상태 표시, 부족 목록 및 위치확인 필요 배지 제공</td>
+        </tr>
+        <tr>
+          <td>관리자용</td>
+          <td>순회 경로 지원</td>
+          <td>부족 제설함을 최근접 순서로 정렬하고 지도에 경로 표시, 구글 지도 길안내 연계</td>
+        </tr>
+        <tr>
+          <td>관리자용</td>
+          <td>신고 알림</td>
+          <td>텔레그램으로 관리번호·주소·좌표·지도 링크·위치 핀 전송</td>
+        </tr>
+      </table>
+    </section>
+
+    <section>
+      <h2><span class="no">4</span>기대 효과</h2>
+      <ul>
+        <li><b>신속 대응</b> : 시민 신고가 즉시 담당자에게 전달되어 제설재 소진 상태의 방치 시간 단축 기대</li>
+        <li><b>순찰 효율화</b> : 부족한 제설함 위주로 방문 순서를 정해 점검·보충 동선 최소화</li>
+        <li><b>시민 참여</b> : 스마트폰 카메라만으로 참여 가능, 별도 앱 설치 불필요</li>
+        <li><b>데이터 기반 관리</b> : 제설함 위치·신고 이력이 축적되어 취약 지점 및 배치 적정성 검토에 활용 가능</li>
+        <li><b>저비용 구축</b> : 웹 기반으로 일반 웹호스팅(PHP)과 무료 알림 채널을 활용, 별도 서버 구축 부담 최소화</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2><span class="no">5</span>현재 개발 수준 및 보완 과제</h2>
+      <p>현재는 <b>시연 가능한 프로토타입</b> 단계이며, 정식 운영 전 아래 사항의 보완이 필요합니다.</p>
+      <table>
+        <tr><th>구분</th><th>현재</th><th>보완 방향</th></tr>
+        <tr>
+          <td>데이터 저장</td>
+          <td>호스팅 서버에 파일(JSON)로 저장하여 여러 기기가 같은 현황을 공유. 건수가 많아지면 처리 속도·백업이 한계</td>
+          <td>제설함 약 200개 이상 규모에서는 DB(MySQL 등) 전환 및 정기 백업 체계 마련</td>
+        </tr>
+        <tr>
+          <td>관리자 인증</td>
+          <td>관리자 메뉴를 화면에서 분리하고, 데이터 초기화 등은 관리자 키를 요구. 위치 등록·보충 처리 자체는 별도 로그인이 없음</td>
+          <td>관리자 로그인(PIN·계정) 도입, 권한 분리 및 처리 이력 기록</td>
+        </tr>
+        <tr>
+          <td>알림 보안</td>
+          <td>텔레그램 봇 키는 서버에만 보관하여 화면 코드에 노출되지 않으며, 분당 발송 건수를 제한</td>
+          <td>운영 단계에서 알림 채널 이원화(공식 채널 검토) 및 접근 로그 점검</td>
+        </tr>
+        <tr>
+          <td>신고 정확도</td>
+          <td>허위·장난 신고 구분 수단 없음</td>
+          <td>신고 사진 첨부, 이상 빈도 모니터링 추가</td>
+        </tr>
+      </table>
+      <div class="note">
+        ※ 위 내용은 대회·시범 운영을 전제로 한 프로토타입 기준이며, 실제 행정 업무 적용 시에는 개인정보·정보보안 검토와 운영 주체 협의가 선행되어야 합니다.
+      </div>
+    </section>
+
+    <section class="no-print">
+      <h2><span class="no">6</span>시연 바로가기</h2>
+      <div class="demo-links">
+        <a href="../index.html">시스템 홈</a>
+        <a href="../pages/dashboard.html">통합 대시보드</a>
+        <a href="../pages/qr-print.html" class="alt">QR 생성·인쇄</a>
+        <a href="../pages/box.html?id=ICN-2026-0001" class="alt">시민 신고 화면 체험</a>
+      </div>
+      <p style="margin-top:12px; font-size:.85rem; color:#666;">
+        ※ 시연 전 홈 화면의 「테스트 데이터 넣기」(관리자 키 필요)를 눌러 샘플 제설함을 등록하면 지도와 경로 기능을 확인할 수 있습니다.
+      </p>
+    </section>
+
+    <div class="footer">
+      <button class="no-print" onclick="window.print()" style="padding:8px 18px; border:1px solid #1F4E79; background:#fff; color:#1F4E79; border-radius:6px; cursor:pointer; font-family:inherit; margin-bottom:10px;">🖨️ 인쇄 / PDF 저장</button>
+      <div>스마트 도로제설함 실시간 관리 시스템 · 프로토타입 v0.4</div>
+    </div>
+  </div>
+</body>
+</html>

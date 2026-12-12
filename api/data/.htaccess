@@ -1,0 +1,8 @@
+# 데이터 폴더는 주소로 직접 열 수 없게 막습니다 (Apache 2.2 / 2.4 모두 대응)
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order allow,deny
+  Deny from all
+</IfModule>

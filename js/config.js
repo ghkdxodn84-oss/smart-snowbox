@@ -18,13 +18,16 @@ const CONFIG = {
   // V-World 지도 API 키
   vworldApiKey: "EA5AEA1E-570D-3DD6-8F4B-84F41CEA0C3E",
 
+  // 서버 연결 방식
+  //   "php"  : 카페24에 올려서 쓸 때 (api/index.php)
+  //   "node" : PC에서 node server.js 로 돌릴 때
+  apiMode: "php",
+
   // 텔레그램 알림
-  // ⚠️ 봇 토큰/채팅ID는 더 이상 여기에 두지 않습니다 (브라우저에 노출되기 때문).
-  // Cloudflare Worker 프록시를 통해서만 전송합니다.
-  // worker/telegram-proxy.js 를 배포한 뒤, 그 주소를 아래 notifyEndpoint에 넣으세요.
+  // ⚠️ 봇 토큰/채팅ID는 여기에 두지 않습니다 (브라우저에 노출되기 때문).
+  // 서버(카페24는 api/secret.php, 로컬은 환경변수)가 대신 텔레그램으로 전송합니다.
   telegram: {
-    enabled: true,
-    notifyEndpoint: "/api/telegram" // 로컬 서버(server.js)가 대신 텔레그램으로 전송
+    enabled: true
   },
 
   // QR / 관리번호 설정

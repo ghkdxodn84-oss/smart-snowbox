@@ -4,16 +4,56 @@
 
 const STORAGE_KEY_BASEURL = 'snowbox_baseurl';
 
-// 데이터(boxes/reports)는 폰·PC가 같은 걸 봐야 해서 localStorage 대신
-// 로컬 서버(server.js)의 JSON 파일 저장소를 API로 씀 (같은 Wi-Fi 데모 전용).
-async function api(path, method, body) {
-  const res = await fetch(path, {
+// 데이터(boxes/reports)는 폰·PC가 같은 걸 봐야 해서 localStorage 대신 서버 API를 씀.
+//   CONFIG.apiMode === 'php'  → 카페24: <사이트주소>/api/index.php?r=/boxes
+//   CONFIG.apiMode === 'node' → PC에서 server.js 로 돌릴 때: /api/boxes
+// 사이트가 /snowbox/ 같은 하위 폴더에 있어도 되도록, 주소는 현재 페이지 위치에서 계산합니다.
+function appRoot() {
+  let p = window.location.pathname;
+  p = p.replace(/\/pages\/[^/]*$/, '').replace(/\/index\.html$/, '').replace(/\/$/, '');
+  return window.location.origin + p;
+}
+
+function apiUrl(path) {
+  if (CONFIG.apiMode === 'node') return path;
+  return appRoot() + '/api/index.php?r=' + encodeURIComponent(path.replace(/^\/api/, ''));
+}
+
+async function api(path, method, body, extraHeaders) {
+  const headers = Object.assign({}, body ? { 'Content-Type': 'application/json' } : {}, extraHeaders || {});
+  const res = await fetch(apiUrl(path), {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined
   });
-  if (!res.ok) throw new Error('서버 오류: ' + res.status);
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).error || ''; } catch (e) { /* 본문이 JSON이 아니면 무시 */ }
+    throw new Error(detail ? detail : '서버 오류: ' + res.status);
+  }
   return res.json();
+}
+
+// 데이터를 통째로 바꾸는 작업(테스트 데이터 넣기·초기화)용 관리자 키
+function getAdminKey() {
+  let k = sessionStorage.getItem('snowbox_admin_key');
+  if (!k) {
+    k = window.prompt('관리자 키를 입력하세요');
+    if (k) sessionStorage.setItem('snowbox_admin_key', k.trim());
+  }
+  return k ? k.trim() : '';
+}
+
+async function adminPost(path) {
+  if (CONFIG.apiMode === 'node') return api(path, 'POST');
+  const key = getAdminKey();
+  if (!key) throw new Error('관리자 키가 필요합니다');
+  try {
+    return await api(path, 'POST', undefined, { 'X-Admin-Key': key });
+  } catch (e) {
+    sessionStorage.removeItem('snowbox_admin_key'); // 틀렸으면 다음에 다시 물어봄
+    throw e;
+  }
 }
 
 async function generateNextBoxId() {
@@ -68,11 +108,11 @@ async function resolveReports(boxId) {
 }
 
 async function clearAllData() {
-  return api('/api/clear', 'POST');
+  return adminPost('/api/clear');
 }
 
 async function seedDemoData() {
-  return api('/api/seed', 'POST');
+  return adminPost('/api/seed');
 }
 
 // ========== 지도 링크 ==========
@@ -142,40 +182,25 @@ function haversine(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// ========== 텔레그램 (Cloudflare Worker 프록시 경유) ==========
-// 봇 토큰은 프론트엔드에 절대 두지 않습니다. worker/telegram-proxy.js 참고.
+// ========== 텔레그램 (서버 API 경유) ==========
+// 봇 토큰은 프론트엔드에 절대 두지 않습니다. 서버(api/index.php 또는 server.js)가 대신 보냅니다.
 async function sendTelegram(message) {
   if (!CONFIG.telegram || !CONFIG.telegram.enabled) return false;
-  const endpoint = CONFIG.telegram.notifyEndpoint;
-  if (!endpoint || endpoint.includes('YOUR-SUBDOMAIN')) {
-    console.warn('텔레그램 프록시 endpoint가 설정되지 않았습니다 (js/config.js 확인)');
-    return false;
-  }
   try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'message', message })
-    });
-    return res.ok;
+    await api('/api/telegram', 'POST', { type: 'message', message });
+    return true;
   } catch (e) {
     console.error('텔레그램 발송 실패', e);
     return false;
   }
 }
 
-/** 텔레그램 위치 핀 전송 (Worker 프록시 경유) */
+/** 텔레그램 위치 핀 전송 (서버 API 경유) */
 async function sendTelegramLocation(lat, lng) {
-  if (!CONFIG.telegram || !CONFIG.telegram.enabled) return false;
-  const endpoint = CONFIG.telegram.notifyEndpoint;
-  if (!endpoint || endpoint.includes('YOUR-SUBDOMAIN') || lat == null || lng == null) return false;
+  if (!CONFIG.telegram || !CONFIG.telegram.enabled || lat == null || lng == null) return false;
   try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'location', lat, lng })
-    });
-    return res.ok;
+    await api('/api/telegram', 'POST', { type: 'location', lat, lng });
+    return true;
   } catch (e) {
     console.error('텔레그램 위치 발송 실패', e);
     return false;

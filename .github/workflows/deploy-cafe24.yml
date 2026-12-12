@@ -1,0 +1,81 @@
+# main 브랜치에 push(병합)하면 카페24 웹호스팅으로 FTP 자동 배포
+# (체비지 사이트와 같은 방식. 이 저장소는 카페24의 하위 폴더(기본 ./snowbox/)로 올라갑니다)
+#
+# 필요한 설정: 저장소 → Settings → Secrets and variables → Actions
+#   Secrets
+#     FTP_SERVER, FTP_USERNAME, FTP_PASSWORD  : 카페24 FTP 정보 (체비지 저장소와 같은 값)
+#     TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID    : 신고 알림용 텔레그램 봇 정보
+#     SNOWBOX_ADMIN_KEY                       : 홈 화면의 '테스트 데이터/초기화' 버튼용 관리자 키 (직접 정한 문자열)
+#   Variables (선택)
+#     FTP_SERVER_DIR : 올릴 위치. 비우면 ./snowbox/
+#
+# 업로드되지 않는 것: server.js, 개인키(key.pem)·인증서(cert.pem), data.json,
+#                    .claude, .serena, 구동방법.txt, README.md 등 (아래 exclude 참고)
+
+name: Deploy to Cafe24
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cafe24
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 소스 가져오기
+        uses: actions/checkout@v4
+
+      - name: 서버용 비밀 설정 파일(api/secret.php) 만들기
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ADMIN_KEY: ${{ secrets.SNOWBOX_ADMIN_KEY }}
+        run: |
+          # 값에 어떤 문자가 들어 있어도 안전하도록 base64로 감싸서 PHP 파일에 넣습니다.
+          b64() { printf '%s' "$1" | base64 -w0; }
+          {
+            echo '<?php'
+            echo 'return array('
+            echo "  'bot_token' => base64_decode('$(b64 "$TG_TOKEN")'),"
+            echo "  'chat_id'   => base64_decode('$(b64 "$TG_CHAT")'),"
+            echo "  'admin_key' => base64_decode('$(b64 "$ADMIN_KEY")'),"
+            echo ');'
+          } > api/secret.php
+          php -l api/secret.php
+
+      - name: PHP 문법 검사
+        run: php -l api/index.php
+
+      - name: 카페24로 업로드 (FTP)
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftp
+          port: 21
+          local-dir: ./
+          server-dir: ${{ vars.FTP_SERVER_DIR || './snowbox/' }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            .claude/**
+            .serena/**
+            node_modules/**
+            server.js
+            key.pem
+            cert.pem
+            data.json
+            worker-telegram-proxy.js
+            구동방법.txt
+            README.md
+            *.zip
