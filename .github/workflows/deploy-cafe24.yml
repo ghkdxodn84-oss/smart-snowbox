@@ -39,6 +39,8 @@ jobs:
           TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
           ADMIN_KEY: ${{ secrets.SNOWBOX_ADMIN_KEY }}
         run: |
+          if [ -z "$ADMIN_KEY" ]; then echo "::warning::SNOWBOX_ADMIN_KEY 시크릿이 비어 있거나 이름이 다릅니다 (관리자 기능이 동작하지 않습니다)"; fi
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then echo "::warning::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 시크릿이 비어 있습니다"; fi
           # 값에 어떤 문자가 들어 있어도 안전하도록 base64로 감싸서 PHP 파일에 넣습니다.
           b64() { printf '%s' "$1" | base64 -w0; }
           {
