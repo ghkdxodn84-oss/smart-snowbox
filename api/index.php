@@ -110,8 +110,22 @@ function find_box_index($boxes, $id) {
 }
 
 function is_admin($secret) {
-    $key = isset($_SERVER['HTTP_X_ADMIN_KEY']) ? $_SERVER['HTTP_X_ADMIN_KEY'] : '';
-    return $secret['admin_key'] !== '' && $key !== '' && hash_equals($secret['admin_key'], $key);
+    // 호스팅에 따라 사용자 정의 헤더가 안 넘어오는 경우가 있어 여러 경로로 받음
+    $key = '';
+    foreach (array('HTTP_X_ADMIN_KEY', 'REDIRECT_HTTP_X_ADMIN_KEY') as $k) {
+        if (!empty($_SERVER[$k])) { $key = $_SERVER[$k]; break; }
+    }
+    if ($key === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $n => $v) { if (strtolower($n) === 'x-admin-key') { $key = $v; break; } }
+    }
+    if ($key === '') {
+        $raw = file_get_contents('php://input', false, null, 0, MAX_BODY_BYTES + 1);
+        $j = $raw ? json_decode($raw, true) : null;
+        if (is_array($j) && isset($j['adminKey']) && is_string($j['adminKey'])) $key = $j['adminKey'];
+    }
+    $key = trim((string)$key);
+    $want = trim((string)$secret['admin_key']);
+    return $want !== '' && $key !== '' && hash_equals($want, $key);
 }
 
 function telegram_call($token, $method, $payload) {
