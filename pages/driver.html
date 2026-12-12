@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>제설차 운행 기록 - 운전자용</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .wrap{max-width:520px;margin:0 auto;padding:16px}
+    .panel{background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
+    label{display:block;font-weight:700;margin:12px 0 6px}
+    select,textarea,input{width:100%;padding:14px;font-size:17px;border:2px solid #cfd8e3;border-radius:10px;font-family:inherit;background:#fff}
+    .big{display:block;width:100%;padding:22px;font-size:22px;font-weight:700;border:0;border-radius:14px;color:#fff;margin-top:14px}
+    .big.go{background:var(--success)} .big.stop{background:var(--danger)}
+    .big.spread{background:#e67e22} .big.spread.on{background:#c0392b}
+    .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .stat{background:#f0f4f8;border-radius:10px;padding:12px;text-align:center}
+    .stat b{display:block;font-size:22px;color:var(--primary)}
+    .stat span{font-size:13px;color:var(--text-muted)}
+    .gps{font-size:14px;margin-top:8px;color:var(--text-muted)}
+    .gps.ok{color:var(--success)} .gps.bad{color:var(--danger)}
+    .note{font-size:13px;color:var(--text-muted);line-height:1.5;margin-top:10px}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1 style="color:var(--primary);margin:6px 0 14px">🚛 제설차 운행 기록</h1>
+
+  <div id="view-ready" class="panel">
+    <label for="vehicle">내 이름 · 차량번호</label>
+    <select id="vehicle"><option value="">불러오는 중…</option></select>
+    <label for="route">운행 노선 (선택)</label>
+    <select id="route"><option value="">노선 없음 (자유 운행)</option></select>
+    <label for="memo">메모 (선택)</label>
+    <input id="memo" placeholder="예) 야간 제설, 염화칼슘 살포 예정" maxlength="200">
+    <button id="btn-start" class="big go">▶ 운행 시작</button>
+    <p class="note">시작하면 이 화면의 위치가 관제에 10초마다 전송됩니다.<br>운행 중에는 <b>화면을 켜둔 채</b> 이 페이지를 열어두세요. 이름이 목록에 없으면 담당자에게 차량 등록을 요청하세요.</p>
+  </div>
+
+  <div id="view-active" class="panel hidden">
+    <div style="font-weight:700;font-size:18px" id="who"></div>
+    <div id="routeline" style="color:var(--text-muted);margin-top:4px"></div>
+    <div class="stats">
+      <div class="stat"><b id="s-time">0:00</b><span>운행 시간</span></div>
+      <div class="stat"><b id="s-dist">0.0</b><span>이동 거리(km)</span></div>
+      <div class="stat"><b id="s-spread">0.0</b><span>살포 구간(km)</span></div>
+      <div class="stat"><b id="s-sent">-</b><span>마지막 전송</span></div>
+    </div>
+    <div id="gps" class="gps">위치 확인 중…</div>
+    <button id="btn-spread" class="big spread">🧂 제설제 살포 시작</button>
+    <label for="endmemo">종료 메모 (선택)</label>
+    <input id="endmemo" placeholder="특이사항" maxlength="200">
+    <button id="btn-end" class="big stop">■ 운행 종료</button>
+  </div>
+</div>
+
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const SEND_MS = 10000;
+let trip = null, pos = null, watchId = null, sendTimer = null, tick = null, wake = null, spreading = false;
+
+function fmtKm(m){ return (m/1000).toFixed(1); }
+function fmtDur(ms){ const s=Math.max(0,Math.floor(ms/1000)); const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h+':'+String(m).padStart(2,'0'); }
+function lsGet(k){ try{return localStorage.getItem(k);}catch(e){return null;} }
+function lsSet(k,v){ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,v);}catch(e){} }
+
+async function init(){
+  try{
+    const [vs, rs, act] = await Promise.all([api('/api/vehicles','GET'), api('/api/routes','GET'), api('/api/trips/active','GET')]);
+    $('vehicle').innerHTML = '<option value="">선택하세요</option>' + vs.map(v=>`<option value="${v.id}">${esc(v.driver)} · ${esc(v.plate)}</option>`).join('');
+    $('route').innerHTML = '<option value="">노선 없음 (자유 운행)</option>' + rs.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('');
+    const savedV = lsGet('snowbox_vehicle'); if (savedV) $('vehicle').value = savedV;
+    // 새로고침/앱 전환 후에도 진행 중이던 내 운행을 이어서
+    const myId = lsGet('snowbox_trip');
+    const mine = act.find(t=>t.id===myId);
+    if (mine) resume(mine);
+  }catch(e){ $('vehicle').innerHTML='<option value="">불러오기 실패</option>'; alert(e.message); }
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+$('btn-start').onclick = async () => {
+  const vid = $('vehicle').value;
+  if(!vid){ alert('이름·차량번호를 선택하세요'); return; }
+  $('btn-start').disabled = true;
+  try{
+    const t = await api('/api/trips/start','POST',{vehicleId:vid, routeId:$('route').value, memo:$('memo').value});
+    lsSet('snowbox_vehicle', vid); resume(t);
+  }catch(e){ alert(e.message); }
+  $('btn-start').disabled = false;
+};
+
+function resume(t){
+  trip = t; spreading = !!t.spreading; lsSet('snowbox_trip', t.id);
+  $('view-ready').classList.add('hidden'); $('view-active').classList.remove('hidden');
+  $('who').textContent = t.driver + ' · ' + t.plate;
+  $('routeline').textContent = t.routeName ? '노선: ' + t.routeName : '자유 운행';
+  renderSpread(); renderStats();
+  startGps(); requestWake();
+  tick = setInterval(renderStats, 1000);
+}
+
+function startGps(){
+  if(!navigator.geolocation){ setGps('이 기기는 위치 기능을 지원하지 않습니다','bad'); return; }
+  watchId = navigator.geolocation.watchPosition(p=>{
+    pos = {lat:p.coords.latitude, lng:p.coords.longitude, acc:p.coords.accuracy};
+    setGps('GPS 정상 (오차 약 '+Math.round(pos.acc)+'m)','ok');
+  }, err=>{
+    setGps(err.code===1 ? '위치 권한이 거부되었습니다. 브라우저 설정에서 허용해 주세요' : '위치를 가져오지 못했습니다 (실외/하늘이 보이는 곳 확인)','bad');
+  }, {enableHighAccuracy:true, maximumAge:5000, timeout:20000});
+  sendTimer = setInterval(send, SEND_MS);
+  setTimeout(send, 1500);
+}
+function setGps(t,c){ const g=$('gps'); g.textContent=t; g.className='gps '+c; }
+
+async function send(){
+  if(!trip || !pos) return;
+  try{
+    const r = await api('/api/trips/ping','POST',{id:trip.id, lat:pos.lat, lng:pos.lng, acc:pos.acc, spreading});
+    trip = Object.assign(trip, r);
+    $('s-sent').textContent = new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+    renderStats();
+  }catch(e){
+    if(/종료된|기록이 없/.test(e.message)){ finish(); alert('이 운행은 이미 종료되었습니다'); }
+    else setGps('전송 실패 - 통신 상태를 확인하세요 (자동 재시도)','bad');
+  }
+}
+function renderStats(){
+  if(!trip) return;
+  $('s-time').textContent = fmtDur(Date.now() - Date.parse(trip.startedAt));
+  $('s-dist').textContent = fmtKm(trip.distanceM||0);
+  $('s-spread').textContent = fmtKm(trip.spreadM||0);
+}
+function renderSpread(){
+  const b=$('btn-spread');
+  b.classList.toggle('on', spreading);
+  b.textContent = spreading ? '⏹ 살포 중지' : '🧂 제설제 살포 시작';
+}
+$('btn-spread').onclick = () => { spreading = !spreading; renderSpread(); send(); };
+
+$('btn-end').onclick = async () => {
+  if(!confirm('운행을 종료할까요?')) return;
+  await send();
+  try{ await api('/api/trips/end','POST',{id:trip.id, memo:$('endmemo').value||trip.memo}); }catch(e){ alert(e.message); return; }
+  finish(); alert('운행이 종료되었습니다. 수고하셨습니다!');
+};
+function finish(){
+  if(watchId!=null) navigator.geolocation.clearWatch(watchId);
+  clearInterval(sendTimer); clearInterval(tick);
+  if(wake){ try{wake.release();}catch(e){} wake=null; }
+  watchId=null; trip=null; pos=null; spreading=false; lsSet('snowbox_trip',null);
+  $('view-active').classList.add('hidden'); $('view-ready').classList.remove('hidden');
+}
+async function requestWake(){ try{ if('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && trip){ requestWake(); send(); } });
+window.addEventListener('beforeunload', e=>{ if(trip){ e.preventDefault(); e.returnValue=''; } });
+init();
+</script>
+</body>
+</html>
