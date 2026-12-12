@@ -49,7 +49,7 @@ async function adminPost(path) {
   const key = getAdminKey();
   if (!key) throw new Error('관리자 키가 필요합니다');
   try {
-    return await api(path, 'POST', undefined, { 'X-Admin-Key': key });
+    return await api(path, 'POST', { adminKey: key }, { 'X-Admin-Key': key });
   } catch (e) {
     sessionStorage.removeItem('snowbox_admin_key'); // 틀렸으면 다음에 다시 물어봄
     throw e;
@@ -61,7 +61,7 @@ async function adminApi(path, body) {
   const key = getAdminKey();
   if (!key) throw new Error('관리자 키가 필요합니다');
   try {
-    return await api(path, 'POST', body || {}, { 'X-Admin-Key': key });
+    return await api(path, 'POST', Object.assign({}, body || {}, { adminKey: key }), { 'X-Admin-Key': key });
   } catch (e) {
     if (/관리자 키/.test(e.message)) sessionStorage.removeItem('snowbox_admin_key');
     throw e;
