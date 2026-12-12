@@ -56,6 +56,18 @@ async function adminPost(path) {
   }
 }
 
+// 관리자 키가 필요한 쓰기 요청(노선·차량 등록/삭제)
+async function adminApi(path, body) {
+  const key = getAdminKey();
+  if (!key) throw new Error('관리자 키가 필요합니다');
+  try {
+    return await api(path, 'POST', body || {}, { 'X-Admin-Key': key });
+  } catch (e) {
+    if (/관리자 키/.test(e.message)) sessionStorage.removeItem('snowbox_admin_key');
+    throw e;
+  }
+}
+
 async function generateNextBoxId() {
   const year = new Date().getFullYear();
   const { seq } = await api('/api/seq/next', 'POST');

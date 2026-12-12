@@ -74,7 +74,7 @@ function with_data($write, $fn) {
     flock($fh, $write ? LOCK_EX : LOCK_SH);
 
     $raw = stream_get_contents($fh);
-    $data = array('boxes' => array(), 'reports' => array(), 'seq' => 0);
+    $data = array('boxes' => array(), 'reports' => array(), 'seq' => 0, 'routes' => array(), 'vehicles' => array(), 'trips' => array());
     if ($raw !== false && $raw !== '') {
         if (strpos($raw, DATA_HEADER) === 0) $raw = substr($raw, strlen(DATA_HEADER));
         $j = json_decode($raw, true);
@@ -82,6 +82,9 @@ function with_data($write, $fn) {
             $data['boxes']   = isset($j['boxes'])   && is_array($j['boxes'])   ? array_values($j['boxes'])   : array();
             $data['reports'] = isset($j['reports']) && is_array($j['reports']) ? array_values($j['reports']) : array();
             $data['seq']     = isset($j['seq']) ? (int)$j['seq'] : 0;
+            foreach (array('routes', 'vehicles', 'trips') as $k) {
+                if (isset($j[$k]) && is_array($j[$k])) $data[$k] = array_values($j[$k]);
+            }
             if (isset($j['tg']) && is_array($j['tg'])) $data['tg'] = $j['tg'];
         }
     }
@@ -143,6 +146,34 @@ function telegram_call($token, $method, $payload) {
     if ($resp === false) return array(502, array('ok' => false, 'error' => 'request failed (curl/allow_url_fopen 확인)'));
     $j = json_decode($resp, true);
     return array(is_array($j) && !empty($j['ok']) ? 200 : 502, is_array($j) ? $j : array('ok' => false));
+}
+
+
+// ---- 제설차 운행 관리 ----
+function dist_m($lat1, $lng1, $lat2, $lng2) {
+    $r = 6371000.0;
+    $a1 = deg2rad($lat1); $a2 = deg2rad($lat2);
+    $dl = deg2rad($lat2 - $lat1); $dn = deg2rad($lng2 - $lng1);
+    $h = sin($dl / 2) * sin($dl / 2) + cos($a1) * cos($a2) * sin($dn / 2) * sin($dn / 2);
+    return 2 * $r * asin(min(1, sqrt($h)));
+}
+function valid_latlng($lat, $lng) {
+    return is_numeric($lat) && is_numeric($lng) && $lat >= 33 && $lat <= 39 && $lng >= 124 && $lng <= 132;
+}
+function clean_str($v, $max) {
+    $v = is_string($v) ? trim($v) : '';
+    return mb_substr($v, 0, $max, 'UTF-8');
+}
+function find_by_id($arr, $id) {
+    foreach ($arr as $i => $x) { if (isset($x['id']) && $x['id'] === $id) return $i; }
+    return -1;
+}
+function require_admin($secret) {
+    if (!is_admin($secret)) out(403, array('error' => '관리자 키가 필요합니다'));
+}
+function trip_summary($t) {
+    unset($t['track']);
+    return $t;
 }
 
 // ---- 라우팅 ----
@@ -258,6 +289,209 @@ if ($route === '/clear' && $method === 'POST') {
     with_data(true, function (&$d) {
         $d['boxes'] = array();
         $d['reports'] = array();
+        return array('save' => true);
+    });
+    out(200, array('ok' => true));
+}
+
+
+// ===== 제설차 노선 / 차량·운전자 / 운행 기록 =====
+const MAX_TRACK_POINTS = 6000;
+
+if ($route === '/routes' && $method === 'GET') {
+    $res = with_data(false, function (&$d) { return array('body' => $d['routes']); });
+    out(200, $res['body']);
+}
+if ($route === '/routes' && $method === 'POST') {
+    require_admin($secret);
+    $b = read_body();
+    $name = clean_str(isset($b['name']) ? $b['name'] : '', 60);
+    $pts = array();
+    if (isset($b['points']) && is_array($b['points'])) {
+        foreach ($b['points'] as $p) {
+            if (is_array($p) && count($p) >= 2 && valid_latlng($p[0], $p[1])) $pts[] = array((float)$p[0], (float)$p[1]);
+        }
+    }
+    if ($name === '' || count($pts) < 2) out(400, array('error' => '노선 이름과 2개 이상의 지점이 필요합니다'));
+    if (count($pts) > 500) out(400, array('error' => '지점은 500개까지 가능합니다'));
+    $res = with_data(true, function (&$d) use ($b, $name, $pts) {
+        $id = isset($b['id']) && is_string($b['id']) && $b['id'] !== '' ? $b['id'] : 'RT' . now_ms();
+        $idx = find_by_id($d['routes'], $id);
+        $row = array('id' => $id, 'name' => $name, 'points' => $pts, 'updatedAt' => now_iso());
+        if ($idx >= 0) { $row['createdAt'] = isset($d['routes'][$idx]['createdAt']) ? $d['routes'][$idx]['createdAt'] : $row['updatedAt']; $d['routes'][$idx] = $row; }
+        else { $row['createdAt'] = $row['updatedAt']; $d['routes'][] = $row; }
+        return array('save' => true, 'body' => $row);
+    });
+    out(200, $res['body']);
+}
+if ($route === '/routes/delete' && $method === 'POST') {
+    require_admin($secret);
+    $b = read_body();
+    $id = isset($b['id']) ? $b['id'] : '';
+    with_data(true, function (&$d) use ($id) {
+        $d['routes'] = array_values(array_filter($d['routes'], function ($r) use ($id) { return $r['id'] !== $id; }));
+        return array('save' => true);
+    });
+    out(200, array('ok' => true));
+}
+
+if ($route === '/vehicles' && $method === 'GET') {
+    $res = with_data(false, function (&$d) { return array('body' => $d['vehicles']); });
+    out(200, $res['body']);
+}
+if ($route === '/vehicles' && $method === 'POST') {
+    require_admin($secret);
+    $b = read_body();
+    $driver = clean_str(isset($b['driver']) ? $b['driver'] : '', 30);
+    $plate  = clean_str(isset($b['plate']) ? $b['plate'] : '', 30);
+    if ($driver === '' || $plate === '') out(400, array('error' => '운전자 이름과 차량번호가 필요합니다'));
+    $res = with_data(true, function (&$d) use ($driver, $plate) {
+        $row = array('id' => 'V' . now_ms(), 'driver' => $driver, 'plate' => $plate, 'createdAt' => now_iso());
+        $d['vehicles'][] = $row;
+        return array('save' => true, 'body' => $row);
+    });
+    out(200, $res['body']);
+}
+if ($route === '/vehicles/delete' && $method === 'POST') {
+    require_admin($secret);
+    $b = read_body();
+    $id = isset($b['id']) ? $b['id'] : '';
+    with_data(true, function (&$d) use ($id) {
+        $d['vehicles'] = array_values(array_filter($d['vehicles'], function ($v) use ($id) { return $v['id'] !== $id; }));
+        return array('save' => true);
+    });
+    out(200, array('ok' => true));
+}
+
+// 운행 시작 (운전자 폰)
+if ($route === '/trips/start' && $method === 'POST') {
+    $b = read_body();
+    $vid = isset($b['vehicleId']) ? $b['vehicleId'] : '';
+    $res = with_data(true, function (&$d) use ($b, $vid) {
+        $vi = find_by_id($d['vehicles'], $vid);
+        if ($vi < 0) return array('err' => array(400, '등록된 차량이 아닙니다'));
+        $v = $d['vehicles'][$vi];
+        // 같은 차량의 진행 중 운행이 남아 있으면 이어서 쓰도록 그대로 돌려줌
+        foreach ($d['trips'] as $t) {
+            if ($t['status'] === 'active' && $t['vehicleId'] === $vid) return array('body' => $t);
+        }
+        $routeName = '';
+        $rid = isset($b['routeId']) && is_string($b['routeId']) ? $b['routeId'] : '';
+        if ($rid !== '') {
+            $ri = find_by_id($d['routes'], $rid);
+            if ($ri >= 0) $routeName = $d['routes'][$ri]['name']; else $rid = '';
+        }
+        $now = now_iso();
+        $t = array(
+            'id' => 'T' . now_ms(), 'status' => 'active',
+            'vehicleId' => $vid, 'driver' => $v['driver'], 'plate' => $v['plate'],
+            'routeId' => $rid, 'routeName' => $routeName,
+            'memo' => clean_str(isset($b['memo']) ? $b['memo'] : '', 200),
+            'startedAt' => $now, 'endedAt' => null, 'updatedAt' => $now,
+            'distanceM' => 0, 'spreadM' => 0, 'spreading' => false,
+            'last' => null, 'track' => array(),
+        );
+        array_unshift($d['trips'], $t);
+        return array('save' => true, 'body' => $t);
+    });
+    if (isset($res['err'])) out($res['err'][0], array('error' => $res['err'][1]));
+    out(200, $res['body']);
+}
+
+// 위치 전송 (운전자 폰, 약 10초마다)
+if ($route === '/trips/ping' && $method === 'POST') {
+    $b = read_body();
+    if (!isset($b['lat'], $b['lng']) || !valid_latlng($b['lat'], $b['lng'])) out(400, array('error' => '위치값이 올바르지 않습니다'));
+    $lat = (float)$b['lat']; $lng = (float)$b['lng'];
+    $acc = isset($b['acc']) && is_numeric($b['acc']) ? (float)$b['acc'] : 0;
+    $spread = !empty($b['spreading']);
+    $id = isset($b['id']) ? $b['id'] : '';
+    $res = with_data(true, function (&$d) use ($id, $lat, $lng, $acc, $spread) {
+        $i = find_by_id($d['trips'], $id);
+        if ($i < 0) return array('err' => array(404, '운행 기록이 없습니다'));
+        $t = $d['trips'][$i];
+        if ($t['status'] !== 'active') return array('err' => array(409, '이미 종료된 운행입니다'));
+        $ts = (int)(microtime(true) * 1000);
+        $addTrack = true;
+        if ($t['last']) {
+            $m = dist_m($t['last']['lat'], $t['last']['lng'], $lat, $lng);
+            $dt = max(1, ($ts - $t['last']['t']) / 1000);
+            if ($acc > 100 || $m / $dt > 45) {       // 정확도 나쁨 / 비현실적 점프(약 160km/h↑)는 궤적에서 제외
+                $addTrack = false;
+            } elseif ($m >= 3) {
+                $t['distanceM'] += $m;
+                if ($t['spreading']) $t['spreadM'] += $m;
+            } else {
+                $addTrack = false;                    // 정차 중 흔들림
+            }
+        }
+        $t['spreading'] = $spread;
+        $t['last'] = array('lat' => $lat, 'lng' => $lng, 't' => $ts, 'acc' => $acc);
+        if ($addTrack && count($t['track']) < MAX_TRACK_POINTS) {
+            $t['track'][] = array(round($lat, 6), round($lng, 6), $ts, $spread ? 1 : 0);
+        }
+        $t['distanceM'] = round($t['distanceM']);
+        $t['spreadM'] = round($t['spreadM']);
+        $t['updatedAt'] = now_iso();
+        $d['trips'][$i] = $t;
+        return array('save' => true, 'body' => trip_summary($t));
+    });
+    if (isset($res['err'])) out($res['err'][0], array('error' => $res['err'][1]));
+    out(200, $res['body']);
+}
+
+if ($route === '/trips/end' && $method === 'POST') {
+    $b = read_body();
+    $id = isset($b['id']) ? $b['id'] : '';
+    $res = with_data(true, function (&$d) use ($id, $b) {
+        $i = find_by_id($d['trips'], $id);
+        if ($i < 0) return array('err' => array(404, '운행 기록이 없습니다'));
+        $t = $d['trips'][$i];
+        if ($t['status'] === 'active') {
+            $t['status'] = 'done';
+            $t['endedAt'] = now_iso();
+            $t['updatedAt'] = $t['endedAt'];
+            $t['spreading'] = false;
+            if (isset($b['memo'])) $t['memo'] = clean_str($b['memo'], 200);
+            $d['trips'][$i] = $t;
+        }
+        return array('save' => true, 'body' => trip_summary($t));
+    });
+    if (isset($res['err'])) out($res['err'][0], array('error' => $res['err'][1]));
+    out(200, $res['body']);
+}
+
+// 실시간: 진행 중 운행(궤적 포함)
+if ($route === '/trips/active' && $method === 'GET') {
+    $res = with_data(false, function (&$d) {
+        return array('body' => array_values(array_filter($d['trips'], function ($t) { return $t['status'] === 'active'; })));
+    });
+    out(200, $res['body']);
+}
+// 기록: 목록(궤적 제외, 최근 200건)
+if ($route === '/trips' && $method === 'GET') {
+    $res = with_data(false, function (&$d) {
+        return array('body' => array_map('trip_summary', array_slice($d['trips'], 0, 200)));
+    });
+    out(200, $res['body']);
+}
+// 기록: 상세(궤적 포함)
+if ($route === '/trips/detail' && $method === 'POST') {
+    $b = read_body();
+    $id = isset($b['id']) ? $b['id'] : '';
+    $res = with_data(false, function (&$d) use ($id) {
+        $i = find_by_id($d['trips'], $id);
+        return array('body' => $i >= 0 ? $d['trips'][$i] : null);
+    });
+    if (!$res['body']) out(404, array('error' => '운행 기록이 없습니다'));
+    out(200, $res['body']);
+}
+if ($route === '/trips/delete' && $method === 'POST') {
+    require_admin($secret);
+    $b = read_body();
+    $id = isset($b['id']) ? $b['id'] : '';
+    with_data(true, function (&$d) use ($id) {
+        $d['trips'] = array_values(array_filter($d['trips'], function ($t) use ($id) { return $t['id'] !== $id; }));
         return array('save' => true);
     });
     out(200, array('ok' => true));

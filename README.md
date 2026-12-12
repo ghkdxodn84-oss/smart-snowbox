@@ -24,3 +24,9 @@ GitHub 저장소 Settings → Secrets and variables → Actions 에 등록:
 ## 참고
 - `api/data/`에 저장이 안 되면 카페24 FTP에서 해당 폴더 권한을 707로 변경
 - V-World 키는 `js/config.js`의 `vworldApiKey` (발급 시 도메인 `htwoo6470.mycafe24.com` 등록)
+
+## 제설차 운행 관리 (v0.6.0)
+- `pages/fleet.html` 관제(실시간 위치 / 노선 그리기 / 운행 기록·궤적 / 차량·운전자 등록)
+- `pages/driver.html` 운전자 폰용(이름·차량 선택 → 운행 시작 → 10초마다 GPS 전송, 살포 시작/중지, 종료)
+- 노선·차량 등록/삭제, 기록 삭제는 관리자 키(`SNOWBOX_ADMIN_KEY`) 필요. 운행 시작/위치 전송은 키 없이 가능
+- 현재는 PHP 모드(카페24) 전용 기능입니다

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>제설차 관제 - 실시간·노선·기록</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .wrap{max-width:1100px;margin:0 auto;padding:12px}
+    #map{height:46vh;min-height:300px;border-radius:12px;box-shadow:var(--shadow);margin-bottom:10px}
+    .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+    .tab{flex:1;min-width:70px;padding:11px 8px;border:0;border-radius:10px;background:#dfe7ef;font-weight:700;font-size:15px;color:#345}
+    .tab.on{background:var(--primary);color:#fff}
+    .panel{background:#fff;border-radius:12px;box-shadow:var(--shadow);padding:14px;margin-bottom:12px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+    .row input,.row select{flex:1;min-width:120px;padding:10px;border:2px solid #cfd8e3;border-radius:8px;font-size:15px;font-family:inherit}
+    .item{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 4px;border-bottom:1px solid #eef1f5;cursor:pointer}
+    .item:last-child{border:0}
+    .item small{color:var(--text-muted);display:block;margin-top:2px}
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:#888}
+    .pill.live{background:var(--success)} .pill.stale{background:#e67e22} .pill.spread{background:#c0392b}
+    .mini{padding:6px 10px;font-size:13px;border-radius:8px;border:0;background:#e8eef5;color:#345}
+    .mini.del{background:#fde8ea;color:#b02a37}
+    .hint{font-size:13px;color:var(--text-muted);line-height:1.5}
+    .hidden{display:none}
+    .truck{font-size:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+    .lbl{background:#fff;border:1px solid #1F4E79;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;white-space:nowrap;margin-top:-34px;display:inline-block}
+    .legend span{display:inline-block;margin-right:12px;font-size:13px}
+    .legend i{display:inline-block;width:18px;height:4px;vertical-align:middle;margin-right:4px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 10px">
+    <h1 style="font-size:20px;color:var(--primary);margin:0">🚛 제설차 관제</h1>
+    <a href="../index.html" class="mini" style="text-decoration:none">← 처음으로</a>
+  </div>
+  <div id="map"></div>
+  <div class="tabs">
+    <button class="tab on" data-t="live">실시간</button>
+    <button class="tab" data-t="routes">노선</button>
+    <button class="tab" data-t="history">운행 기록</button>
+    <button class="tab" data-t="vehicles">차량·운전자</button>
+  </div>
+
+  <div id="t-live" class="panel">
+    <div id="live-list"><span class="hint">불러오는 중…</span></div>
+    <p class="hint">5초마다 자동 갱신 · 마지막 위치가 2분 넘게 오지 않으면 "신호 없음"으로 표시됩니다.</p>
+  </div>
+
+  <div id="t-routes" class="panel hidden">
+    <div class="row"><input id="route-name" placeholder="노선 이름 (예: 송도 1호 노선)" maxlength="60">
+      <button class="btn btn-primary" id="route-save">노선 저장</button></div>
+    <div class="row">
+      <button class="mini" id="draw-toggle">✏️ 그리기 시작</button>
+      <button class="mini" id="draw-undo">↩ 마지막 점 취소</button>
+      <button class="mini" id="draw-clear">초기화</button>
+      <span class="hint" id="draw-info">그리기를 켜고 지도를 눌러 경유점을 찍으세요</span>
+    </div>
+    <div id="route-list"></div>
+  </div>
+
+  <div id="t-history" class="panel hidden">
+    <div id="hist-list"><span class="hint">불러오는 중…</span></div>
+    <div id="hist-detail" class="hint" style="margin-top:10px"></div>
+    <div class="legend hidden" id="legend"><span><i style="background:#1F4E79"></i>주행</span><span><i style="background:#e67e22"></i>제설제 살포</span><span><i style="background:#888;height:2px"></i>계획 노선</span></div>
+  </div>
+
+  <div id="t-vehicles" class="panel hidden">
+    <div class="row"><input id="v-driver" placeholder="운전자 이름" maxlength="30"><input id="v-plate" placeholder="차량번호 (예: 12가3456)" maxlength="30">
+      <button class="btn btn-primary" id="v-add">등록</button></div>
+    <div id="v-list"></div>
+    <p class="hint">운전자 폰에서는 <b>운전자용 주소</b>(<span id="driver-url"></span>)에 접속해 여기 등록된 이름·차량을 선택합니다.</p>
+  </div>
+</div>
+
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtKm = m => ((m||0)/1000).toFixed(1)+'km';
+const fmtT = iso => iso ? new Date(iso).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) : '-';
+const fmtDur = (a,b) => { const s=Math.max(0,Math.floor((Date.parse(b)-Date.parse(a))/1000)); return Math.floor(s/3600)+'시간 '+Math.floor(s%3600/60)+'분'; };
+const COLORS = ['#c0392b','#8e44ad','#16a085','#d35400','#2c3e50','#27ae60'];
+
+let map, tab='live';
+let routes=[], vehicles=[], liveLayer=L.layerGroup(), routeLayer=L.layerGroup(), histLayer=L.layerGroup(), drawLayer=L.layerGroup();
+let drawing=false, drawPts=[], editId=null, fitted=false;
+
+function initMap(){
+  map = L.map('map').setView([37.4563,126.7052],11);
+  const v = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${CONFIG.vworldApiKey}/Base/{z}/{y}/{x}.png`,{attribution:'&copy; VWorld',maxZoom:19});
+  const o = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap',maxZoom:19});
+  let err=0; v.on('tileerror',()=>{ if(++err>8 && map.hasLayer(v)){ map.removeLayer(v); o.addTo(map);} });
+  v.addTo(map); L.control.layers({'V-World':v,'OpenStreetMap':o}).addTo(map);
+  [routeLayer,liveLayer,histLayer,drawLayer].forEach(l=>l.addTo(map));
+  map.on('click', e=>{ if(!drawing) return; drawPts.push([+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)]); renderDraw(); });
+}
+
+// ---------- 탭 ----------
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
+function setTab(t){
+  tab=t; document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  ['live','routes','history','vehicles'].forEach(k=>$('t-'+k).classList.toggle('hidden',k!==t));
+  if(t!=='routes') stopDrawing();
+  histLayer.clearLayers(); $('legend').classList.add('hidden');
+  routeLayer.clearLayers();
+  if(t==='routes') drawRouteList();
+  if(t==='history') loadHistory();
+  if(t==='live') pollLive();
+}
+
+// ---------- 실시간 ----------
+let liveTimer=null;
+async function pollLive(){
+  try{
+    const act = await api('/api/trips/active','GET');
+    if(tab!=='live') return;
+    liveLayer.clearLayers();
+    const now=Date.now();
+    $('live-list').innerHTML = act.length ? act.map((t,i)=>{
+      const stale = !t.last || now-t.last.t>120000;
+      return `<div class="item" data-i="${i}"><div><b>${esc(t.driver)}</b> · ${esc(t.plate)}
+        <span class="pill ${stale?'stale':'live'}">${stale?'신호 없음':'운행 중'}</span>${t.spreading?' <span class="pill spread">살포 중</span>':''}
+        <small>${esc(t.routeName||'자유 운행')} · 시작 ${fmtT(t.startedAt)} · 이동 ${fmtKm(t.distanceM)} (살포 ${fmtKm(t.spreadM)})</small></div></div>`;
+    }).join('') : '<span class="hint">현재 운행 중인 제설차가 없습니다.</span>';
+    const bounds=[];
+    act.forEach((t,i)=>{
+      const c=COLORS[i%COLORS.length];
+      if(t.routeId){ const r=routes.find(x=>x.id===t.routeId); if(r) L.polyline(r.points,{color:'#888',weight:3,dashArray:'6 8'}).addTo(liveLayer); }
+      if(t.track.length>1) drawTrack(t.track,liveLayer,4);
+      if(t.last){
+        const ic=L.divIcon({className:'',html:`<div class="truck">🚛</div><div class="lbl">${esc(t.driver)}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
+        L.marker([t.last.lat,t.last.lng],{icon:ic}).addTo(liveLayer); bounds.push([t.last.lat,t.last.lng]);
+      }
+    });
+    document.querySelectorAll('#live-list .item').forEach(el=>el.onclick=()=>{ const t=act[+el.dataset.i]; if(t.last) map.setView([t.last.lat,t.last.lng],16); });
+    if(bounds.length && !fitted){ map.fitBounds(bounds,{padding:[40,40],maxZoom:16}); fitted=true; }
+  }catch(e){ $('live-list').innerHTML=`<span class="hint">불러오기 실패: ${esc(e.message)}</span>`; }
+}
+// 주행(파랑)/살포(주황)를 구간별로 나눠 그림
+function drawTrack(track, layer, w){
+  let seg=[track[0]]; let sp=track[0][3];
+  const flush=()=>{ if(seg.length>1) L.polyline(seg.map(p=>[p[0],p[1]]),{color:sp?'#e67e22':'#1F4E79',weight:sp?w+2:w,opacity:.9}).addTo(layer); };
+  for(let i=1;i<track.length;i++){
+    const p=track[i];
+    if(p[3]!==sp){ seg.push(p); flush(); sp=p[3]; seg=[p]; } else seg.push(p);
+  }
+  flush();
+}
+
+// ---------- 노선 ----------
+async function loadRoutes(){ try{ routes=await api('/api/routes','GET'); }catch(e){ routes=[]; } }
+function drawRouteList(){
+  routeLayer.clearLayers();
+  routes.forEach(r=>L.polyline(r.points,{color:'#2E75B6',weight:4,opacity:.8}).bindTooltip(esc(r.name),{sticky:true}).addTo(routeLayer));
+  $('route-list').innerHTML = routes.length ? routes.map(r=>`<div class="item" data-id="${r.id}"><div><b>${esc(r.name)}</b><small>${r.points.length}개 지점</small></div>
+    <div><button class="mini" data-act="edit">수정</button> <button class="mini del" data-act="del">삭제</button></div></div>`).join('') : '<p class="hint">저장된 노선이 없습니다.</p>';
+  $('route-list').querySelectorAll('.item').forEach(el=>{
+    const r=routes.find(x=>x.id===el.dataset.id);
+    el.onclick=()=>map.fitBounds(r.points,{padding:[40,40]});
+    el.querySelector('[data-act=edit]').onclick=ev=>{ ev.stopPropagation(); editId=r.id; drawPts=r.points.map(p=>p.slice()); $('route-name').value=r.name; startDrawing(); renderDraw(); };
+    el.querySelector('[data-act=del]').onclick=async ev=>{ ev.stopPropagation(); if(!confirm(`"${r.name}" 노선을 삭제할까요?`)) return;
+      try{ await adminApi('/api/routes/delete',{id:r.id}); await loadRoutes(); drawRouteList(); }catch(e){ alert(e.message); } };
+  });
+}
+function startDrawing(){ drawing=true; $('draw-toggle').textContent='⏹ 그리기 끝내기'; map.getContainer().style.cursor='crosshair'; }
+function stopDrawing(){ drawing=false; $('draw-toggle').textContent='✏️ 그리기 시작'; if(map) map.getContainer().style.cursor=''; }
+function renderDraw(){
+  drawLayer.clearLayers();
+  if(drawPts.length>1) L.polyline(drawPts,{color:'#c0392b',weight:5}).addTo(drawLayer);
+  drawPts.forEach((p,i)=>L.circleMarker(p,{radius:i===0?7:5,color:'#c0392b',fillColor:i===0?'#fff':'#c0392b',fillOpacity:1}).addTo(drawLayer));
+  $('draw-info').textContent = drawPts.length ? `${drawPts.length}개 지점` + (editId?' (수정 중)':'') : '그리기를 켜고 지도를 눌러 경유점을 찍으세요';
+}
+$('draw-toggle').onclick=()=> drawing?stopDrawing():startDrawing();
+$('draw-undo').onclick=()=>{ drawPts.pop(); renderDraw(); };
+$('draw-clear').onclick=()=>{ drawPts=[]; editId=null; $('route-name').value=''; renderDraw(); };
+$('route-save').onclick=async()=>{
+  const name=$('route-name').value.trim();
+  if(!name) return alert('노선 이름을 입력하세요');
+  if(drawPts.length<2) return alert('지도에서 2개 이상의 지점을 찍어주세요');
+  try{
+    await adminApi('/api/routes',{id:editId||undefined,name,points:drawPts});
+    drawPts=[]; editId=null; $('route-name').value=''; stopDrawing(); renderDraw();
+    await loadRoutes(); drawRouteList();
+  }catch(e){ alert(e.message); }
+};
+
+// ---------- 운행 기록 ----------
+async function loadHistory(){
+  try{
+    const ts=(await api('/api/trips','GET')).filter(t=>t.status==='done');
+    $('hist-list').innerHTML = ts.length ? ts.map(t=>`<div class="item" data-id="${t.id}"><div><b>${fmtT(t.startedAt)}</b> · ${esc(t.driver)} (${esc(t.plate)})
+      <small>${esc(t.routeName||'자유 운행')} · ${fmtDur(t.startedAt,t.endedAt)} · ${fmtKm(t.distanceM)} (살포 ${fmtKm(t.spreadM)})${t.memo?' · '+esc(t.memo):''}</small></div>
+      <button class="mini del" data-act="del">삭제</button></div>`).join('') : '<span class="hint">종료된 운행 기록이 없습니다.</span>';
+    $('hist-list').querySelectorAll('.item').forEach(el=>{
+      el.onclick=()=>showTrip(el.dataset.id);
+      el.querySelector('[data-act=del]').onclick=async ev=>{ ev.stopPropagation(); if(!confirm('이 운행 기록을 삭제할까요?')) return;
+        try{ await adminApi('/api/trips/delete',{id:el.dataset.id}); loadHistory(); }catch(e){ alert(e.message); } };
+    });
+  }catch(e){ $('hist-list').innerHTML=`<span class="hint">불러오기 실패: ${esc(e.message)}</span>`; }
+}
+async function showTrip(id){
+  try{
+    const t=await api('/api/trips/detail','POST',{id});
+    histLayer.clearLayers();
+    if(t.routeId){ const r=routes.find(x=>x.id===t.routeId); if(r) L.polyline(r.points,{color:'#888',weight:3,dashArray:'6 8'}).addTo(histLayer); }
+    if(t.track.length>1){ drawTrack(t.track,histLayer,4);
+      L.marker([t.track[0][0],t.track[0][1]]).bindTooltip('출발').addTo(histLayer);
+      const e=t.track[t.track.length-1]; L.marker([e[0],e[1]]).bindTooltip('도착').addTo(histLayer);
+      map.fitBounds(t.track.map(p=>[p[0],p[1]]),{padding:[40,40]});
+    }
+    $('legend').classList.remove('hidden');
+    $('hist-detail').innerHTML=`<b>${esc(t.driver)} · ${esc(t.plate)}</b><br>${fmtT(t.startedAt)} ~ ${fmtT(t.endedAt)} (${fmtDur(t.startedAt,t.endedAt)})<br>이동 ${fmtKm(t.distanceM)} · 살포 ${fmtKm(t.spreadM)}${t.track.length<2?'<br>⚠ 기록된 이동 궤적이 없습니다':''}`;
+  }catch(e){ alert(e.message); }
+}
+
+// ---------- 차량·운전자 ----------
+async function loadVehicles(){ try{ vehicles=await api('/api/vehicles','GET'); }catch(e){ vehicles=[]; } renderVehicles(); }
+function renderVehicles(){
+  $('v-list').innerHTML = vehicles.length ? vehicles.map(v=>`<div class="item"><div><b>${esc(v.driver)}</b> · ${esc(v.plate)}</div><button class="mini del" data-id="${v.id}">삭제</button></div>`).join('') : '<p class="hint">등록된 차량이 없습니다.</p>';
+  $('v-list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{ if(!confirm('삭제할까요?')) return;
+    try{ await adminApi('/api/vehicles/delete',{id:b.dataset.id}); loadVehicles(); }catch(e){ alert(e.message); } });
+}
+$('v-add').onclick=async()=>{
+  const driver=$('v-driver').value.trim(), plate=$('v-plate').value.trim();
+  if(!driver||!plate) return alert('이름과 차량번호를 모두 입력하세요');
+  try{ await adminApi('/api/vehicles',{driver,plate}); $('v-driver').value=''; $('v-plate').value=''; loadVehicles(); }catch(e){ alert(e.message); }
+};
+$('driver-url').textContent = appRoot().replace(/^https?:\/\//,'') + '/pages/driver.html';
+
+initMap();
+Promise.all([loadRoutes(), loadVehicles()]).then(()=>{ pollLive(); });
+liveTimer=setInterval(()=>{ if(tab==='live') pollLive(); },5000);
+</script>
+</body>
+</html>
