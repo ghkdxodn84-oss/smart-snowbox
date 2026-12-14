@@ -507,3 +507,10 @@ body {
   .stat-card .num { font-size: 1.4rem; }
   .map-container { height: 280px; }
 }
+
+/* ===== 제설차 관제 / 통합 상황판 ===== */
+.truck{font-size:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+.lbl{background:#fff;border:1px solid #1F4E79;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;white-space:nowrap;margin-top:-34px;display:inline-block}
+.wp{width:22px;height:22px;border-radius:50%;background:#c0392b;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.wp.old{background:#888;width:12px;height:12px;font-size:0}
+.boxdot{width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}

@@ -38,10 +38,10 @@ function now_ms() {
     return sprintf('%.0f', floor(microtime(true) * 1000));
 }
 
-function read_body() {
-    $raw = file_get_contents('php://input', false, null, 0, MAX_BODY_BYTES + 1);
+function read_body($max = MAX_BODY_BYTES) {
+    $raw = file_get_contents('php://input', false, null, 0, $max + 1);
     if ($raw === false || $raw === '') return array();
-    if (strlen($raw) > MAX_BODY_BYTES) out(413, array('error' => 'request too large'));
+    if (strlen($raw) > $max) out(413, array('error' => 'request too large'));
     $j = json_decode($raw, true);
     if (!is_array($j)) out(400, array('error' => 'invalid json'));
     return $j;
@@ -94,7 +94,7 @@ function with_data($write, $fn) {
     if ($write && !empty($result['save'])) {
         ftruncate($fh, 0);
         rewind($fh);
-        fwrite($fh, DATA_HEADER . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+        fwrite($fh, DATA_HEADER . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         fflush($fh);
     }
     flock($fh, LOCK_UN);
@@ -119,7 +119,7 @@ function is_admin($secret) {
         foreach (getallheaders() as $n => $v) { if (strtolower($n) === 'x-admin-key') { $key = $v; break; } }
     }
     if ($key === '') {
-        $raw = file_get_contents('php://input', false, null, 0, MAX_BODY_BYTES + 1);
+        $raw = file_get_contents('php://input', false, null, 0, 1048577);
         $j = $raw ? json_decode($raw, true) : null;
         if (is_array($j) && isset($j['adminKey']) && is_string($j['adminKey'])) $key = $j['adminKey'];
     }
@@ -177,6 +177,18 @@ function valid_latlng($lat, $lng) {
 function clean_str($v, $max) {
     $v = is_string($v) ? trim($v) : '';
     return mb_substr($v, 0, $max, 'UTF-8');
+}
+function clean_org($v) {
+    return (is_string($v) && in_array($v, array('gu', 'efz', 'cbd', 'etc'), true)) ? $v : '';
+}
+function clean_pts($arr, $max) {
+    $out = array();
+    if (!is_array($arr)) return $out;
+    foreach ($arr as $p) {
+        if (is_array($p) && count($p) >= 2 && valid_latlng($p[0], $p[1])) $out[] = array(round((float)$p[0], 6), round((float)$p[1], 6));
+        if (count($out) >= $max) break;
+    }
+    return $out;
 }
 function find_by_id($arr, $id) {
     foreach ($arr as $i => $x) { if (isset($x['id']) && $x['id'] === $id) return $i; }
@@ -331,20 +343,42 @@ if ($route === '/routes' && $method === 'GET') {
 }
 if ($route === '/routes' && $method === 'POST') {
     require_admin($secret);
-    $b = read_body();
+    $b = read_body(1048576);
     $name = clean_str(isset($b['name']) ? $b['name'] : '', 60);
-    $pts = array();
-    if (isset($b['points']) && is_array($b['points'])) {
-        foreach ($b['points'] as $p) {
-            if (is_array($p) && count($p) >= 2 && valid_latlng($p[0], $p[1])) $pts[] = array((float)$p[0], (float)$p[1]);
+    $segsIn = isset($b['segments']) && is_array($b['segments']) ? $b['segments'] : array();
+    if (!$segsIn && isset($b['points'])) $segsIn = array(array('name' => '전체', 'points' => $b['points']));
+    if (count($segsIn) > 60) out(400, array('error' => '구간은 60개까지 가능합니다'));
+    $segs = array(); $total = 0;
+    foreach ($segsIn as $si => $s) {
+        if (!is_array($s)) continue;
+        $raw = isset($s['points']) && is_array($s['points']) ? $s['points'] : array();
+        $pts = clean_pts($raw, 4000);
+        if (count($pts) < 2) continue;
+        $total += count($pts);
+        $wps = clean_pts(isset($s['waypoints']) ? $s['waypoints'] : array(), 400);
+        $wi = array();
+        if (isset($s['wi']) && is_array($s['wi']) && count($pts) === count($raw) && count($wps) === count($s['wi'])) {
+            $prev = 0; $okWi = true;
+            foreach ($s['wi'] as $x) {
+                if (!is_int($x) || $x < $prev || $x >= count($pts)) { $okWi = false; break; }
+                $prev = $x; $wi[] = $x;
+            }
+            if (!$okWi) $wi = array();
         }
+        if (!$wi) $wps = array();
+        $seg = array('name' => clean_str(isset($s['name']) ? $s['name'] : '', 40), 'snap' => !empty($s['snap']), 'points' => $pts);
+        if ($wi) { $seg['waypoints'] = $wps; $seg['wi'] = $wi; }
+        $segs[] = $seg;
     }
-    if ($name === '' || count($pts) < 2) out(400, array('error' => '노선 이름과 2개 이상의 지점이 필요합니다'));
-    if (count($pts) > 500) out(400, array('error' => '지점은 500개까지 가능합니다'));
-    $res = with_data(true, function (&$d) use ($b, $name, $pts) {
+    if ($total > 20000) out(400, array('error' => '노선 전체 점이 너무 많습니다'));
+    if ($name === '' || !$segs) out(400, array('error' => '노선 이름과 2개 이상의 지점이 있는 구간이 필요합니다'));
+    $org = clean_org(isset($b['org']) ? $b['org'] : '');
+    $vehicleId = clean_str(isset($b['vehicleId']) ? $b['vehicleId'] : '', 40);
+    $label = clean_str(isset($b['label']) ? $b['label'] : '', 20);
+    $res = with_data(true, function (&$d) use ($b, $name, $segs, $org, $vehicleId, $label) {
         $id = isset($b['id']) && is_string($b['id']) && $b['id'] !== '' ? $b['id'] : 'RT' . now_ms();
         $idx = find_by_id($d['routes'], $id);
-        $row = array('id' => $id, 'name' => $name, 'points' => $pts, 'updatedAt' => now_iso());
+        $row = array('id' => $id, 'name' => $name, 'org' => $org, 'vehicleId' => $vehicleId, 'label' => $label, 'segments' => $segs, 'updatedAt' => now_iso());
         if ($idx >= 0) { $row['createdAt'] = isset($d['routes'][$idx]['createdAt']) ? $d['routes'][$idx]['createdAt'] : $row['updatedAt']; $d['routes'][$idx] = $row; }
         else { $row['createdAt'] = $row['updatedAt']; $d['routes'][] = $row; }
         return array('save' => true, 'body' => $row);
@@ -371,9 +405,11 @@ if ($route === '/vehicles' && $method === 'POST') {
     $b = read_body();
     $driver = clean_str(isset($b['driver']) ? $b['driver'] : '', 30);
     $plate  = clean_str(isset($b['plate']) ? $b['plate'] : '', 30);
+    $label  = clean_str(isset($b['label']) ? $b['label'] : '', 20);
+    $org    = clean_org(isset($b['org']) ? $b['org'] : '');
     if ($driver === '' || $plate === '') out(400, array('error' => '운전자 이름과 차량번호가 필요합니다'));
-    $res = with_data(true, function (&$d) use ($driver, $plate) {
-        $row = array('id' => 'V' . now_ms(), 'driver' => $driver, 'plate' => $plate, 'createdAt' => now_iso());
+    $res = with_data(true, function (&$d) use ($driver, $plate, $label, $org) {
+        $row = array('id' => 'V' . now_ms(), 'label' => $label, 'org' => $org, 'driver' => $driver, 'plate' => $plate, 'createdAt' => now_iso());
         $d['vehicles'][] = $row;
         return array('save' => true, 'body' => $row);
     });
@@ -412,6 +448,7 @@ if ($route === '/trips/start' && $method === 'POST') {
         $t = array(
             'id' => 'T' . now_ms(), 'status' => 'active',
             'vehicleId' => $vid, 'driver' => $v['driver'], 'plate' => $v['plate'],
+            'label' => isset($v['label']) ? $v['label'] : '', 'org' => isset($v['org']) ? $v['org'] : '',
             'routeId' => $rid, 'routeName' => $routeName,
             'memo' => clean_str(isset($b['memo']) ? $b['memo'] : '', 200),
             'startedAt' => $now, 'endedAt' => null, 'updatedAt' => $now,
