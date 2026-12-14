@@ -30,6 +30,14 @@ const CONFIG = {
     enabled: true
   },
 
+  // 제설 소관 기관 (노선·차량 구분용). key 는 서버와 같아야 하므로 바꾸지 마세요(이름·색만 변경 가능)
+  orgs: [
+    { key: "gu",  label: "구청",         color: "#2E75B6" },
+    { key: "efz", label: "경제청",       color: "#8e44ad" },
+    { key: "cbd", label: "종합건설본부", color: "#16a085" },
+    { key: "etc", label: "기타",         color: "#7f8c8d" }
+  ],
+
   // QR / 관리번호 설정
   boxIdPrefix: "ICN",
   baseUrl: "",

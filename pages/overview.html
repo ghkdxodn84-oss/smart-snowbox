@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>스마트 제설 통합 상황판</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .wrap{max-width:1200px;margin:0 auto;padding:10px}
+    #map{height:68vh;min-height:380px;border-radius:12px;box-shadow:var(--shadow)}
+    .bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+    .kpi{background:#fff;border-radius:10px;box-shadow:var(--shadow);padding:8px 14px;min-width:96px;text-align:center}
+    .kpi b{display:block;font-size:22px;color:var(--primary)} .kpi span{font-size:12px;color:var(--text-muted)}
+    .kpi.warn b{color:var(--danger)}
+    .ctl{background:#fff;border-radius:10px;box-shadow:var(--shadow);padding:10px 14px;margin:8px 0;display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center;font-size:14px}
+    .ctl label{white-space:nowrap;cursor:pointer}
+    .ctl input{width:auto;margin-right:4px}
+    .chip{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-right:4px}
+    .mini{padding:7px 11px;font-size:13px;border-radius:8px;border:0;background:#e8eef5;color:#345;text-decoration:none}
+    .hint{font-size:12px;color:var(--text-muted)}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin:2px 0 6px;flex-wrap:wrap;gap:6px">
+    <h1 style="font-size:20px;color:var(--primary);margin:0">❄️ 스마트 제설 통합 상황판</h1>
+    <span><a class="mini" href="fleet.html">제설차 관제·노선 편집</a> <a class="mini" href="dashboard.html">제설함 대시보드</a> <a class="mini" href="../index.html">← 처음으로</a></span>
+  </div>
+  <div class="bar" id="kpis"></div>
+  <div class="ctl" id="ctl"></div>
+  <div id="map"></div>
+  <p class="hint" id="upd" style="margin-top:6px"></p>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/mapkit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const map = initBaseMap('map');
+const layers = { boxes: L.layerGroup().addTo(map), routes: L.layerGroup().addTo(map), cars: L.layerGroup().addTo(map) };
+let boxes = [], routes = [], active = [], fitted = false;
+const state = { boxes: true, routes: true, cars: true, orgs: {} };
+CONFIG.orgs.forEach(o => state.orgs[o.key] = true);
+state.orgs[''] = true;
+
+$('ctl').innerHTML =
+  `<b>표시</b><label><input type="checkbox" data-l="boxes" checked>제설함</label><label><input type="checkbox" data-l="routes" checked>제설 노선</label><label><input type="checkbox" data-l="cars" checked>실시간 차량</label>
+   <b style="margin-left:8px">소관</b>` + CONFIG.orgs.map(o => `<label><input type="checkbox" data-o="${o.key}" checked><span class="chip" style="background:${o.color}"></span>${esc(o.label)}</label>`).join('') +
+  `<span class="hint" style="margin-left:auto"><span class="chip" style="background:#28a745;border-radius:50%"></span>정상 <span class="chip" style="background:#dc3545;border-radius:50%"></span>부족 <span class="chip" style="background:#9aa5b1;border-radius:50%"></span>미등록</span>`;
+$('ctl').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.l) state[t.dataset.l] = t.checked;
+  if (t.dataset.o !== undefined) state.orgs[t.dataset.o] = t.checked;
+  render();
+});
+
+function boxColor(b) { return b.status === 'empty' ? '#dc3545' : b.status === 'ok' ? '#28a745' : '#9aa5b1'; }
+function statusText(b) { return b.status === 'empty' ? '제설제 부족' : b.status === 'ok' ? '정상' : '위치 미등록'; }
+
+function render() {
+  Object.values(layers).forEach(l => l.clearLayers());
+  const bounds = [];
+  // 제설함
+  boxes.filter(b => typeof b.lat === 'number' && typeof b.lng === 'number').forEach(b => {
+    bounds.push([b.lat, b.lng]);
+    if (!state.boxes) return;
+    L.marker([b.lat, b.lng], { icon: L.divIcon({ className: '', html: `<div class="boxdot" style="background:${boxColor(b)}"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }) })
+      .bindPopup(`<b>${esc(b.name || b.id)}</b><br>${esc(b.id)}<br>${statusText(b)}${b.address ? '<br>' + esc(b.address) : ''}<br><a href="box.html?id=${encodeURIComponent(b.id)}">제설함 화면 열기</a>`).addTo(layers.boxes);
+  });
+  // 노선
+  routes.forEach(r => {
+    const org = r.org || '';
+    segmentsOf(r).forEach(s => { s.points.forEach(p => bounds.push(p)); });
+    if (!state.routes || !state.orgs[org]) return;
+    const c = orgInfo(org).color;
+    segmentsOf(r).forEach(s => {
+      if (s.points.length < 2) return;
+      L.polyline(s.points, { color: c, weight: 4, opacity: .8 })
+        .bindPopup(`<b>${esc(r.name)}</b>${s.name && s.name !== '전체' ? ' · ' + esc(s.name) : ''}<br>${esc(orgInfo(org).label)}${r.label ? ' · ' + esc(r.label) : ''}<br>노선 전체 ${fmtKm(routeLengthM(r))} (${segmentsOf(r).length}개 구간)`)
+        .addTo(layers.routes);
+      arrowsAlong(s.points, 900, c, layers.routes);
+    });
+  });
+  // 실시간 차량
+  const now = Date.now();
+  active.forEach(t => {
+    if (!state.orgs[t.org || '']) return;
+    const c = orgInfo(t.org).color;
+    if (state.cars && t.track && t.track.length > 1) drawTrack(t.track, layers.cars, 4);
+    if (!t.last) return;
+    bounds.push([t.last.lat, t.last.lng]);
+    if (!state.cars) return;
+    const stale = now - t.last.t > 120000;
+    L.marker([t.last.lat, t.last.lng], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+      html: `<div class="truck" style="${stale ? 'opacity:.45' : ''}">🚛</div><div class="lbl" style="border-color:${c}">${esc(t.label || t.driver)}${t.spreading ? ' 🧂' : ''}</div>` }) })
+      .bindPopup(`<b>${esc(t.label || '')} ${esc(t.driver)}</b> · ${esc(t.plate)}<br>${esc(orgInfo(t.org).label)}<br>${esc(t.routeName || '자유 운행')}<br>이동 ${fmtKm(t.distanceM)} (살포 ${fmtKm(t.spreadM)})<br>${stale ? '⚠ 신호 없음 · ' : ''}마지막 ${fmtT(new Date(t.last.t).toISOString())}`).addTo(layers.cars);
+  });
+  // 요약
+  const empty = boxes.filter(b => b.status === 'empty').length;
+  const live = active.filter(t => t.last && now - t.last.t <= 120000).length;
+  const spreading = active.filter(t => t.spreading).length;
+  $('kpis').innerHTML =
+    `<div class="kpi"><b>${live}</b><span>운행 중 차량</span></div><div class="kpi"><b>${spreading}</b><span>살포 중</span></div>` +
+    `<div class="kpi"><b>${routes.length}</b><span>제설 노선</span></div><div class="kpi"><b>${boxes.length}</b><span>제설함</span></div>` +
+    `<div class="kpi ${empty ? 'warn' : ''}"><b>${empty}</b><span>부족 제설함</span></div>`;
+  if (!fitted && bounds.length) { map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 }); fitted = true; }
+}
+
+async function loadStatic() {
+  try { [boxes, routes] = await Promise.all([api('/api/boxes', 'GET'), api('/api/routes', 'GET')]); } catch (e) { $('upd').textContent = '불러오기 실패: ' + e.message; }
+  render();
+}
+async function pollCars() {
+  try { active = await api('/api/trips/active', 'GET'); $('upd').textContent = '마지막 갱신 ' + new Date().toLocaleTimeString('ko-KR', { hour12: false }) + ' · 차량 5초, 제설함·노선 30초 간격'; }
+  catch (e) { $('upd').textContent = '차량 위치 불러오기 실패: ' + e.message; }
+  render();
+}
+loadStatic().then(pollCars);
+setInterval(pollCars, 5000);
+setInterval(loadStatic, 30000);
+</script>
+</body>
+</html>
